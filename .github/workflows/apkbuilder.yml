@@ -124,6 +124,38 @@ jobs:
               'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
           fi
 
+      - name: Refresh Termux pins
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, urllib.request
+          idx = {}
+          for arch in ('aarch64', 'all'):
+              url = f'https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-{arch}/Packages'
+              try:
+                  txt = urllib.request.urlopen(url, timeout=90).read().decode()
+              except Exception as e:
+                  print('skip', url, e); continue
+              for block in txt.split('\n\n'):
+                  f = dict(l.split(': ', 1) for l in block.splitlines()
+                           if ': ' in l and not l.startswith(' '))
+                  if 'Package' in f and 'Filename' in f:
+                      idx[(f['Package'], f['Architecture'])] = (f['Filename'], f['SHA256'])
+          p = pathlib.Path('tools/hotspot-probe/prepare-runtime.py')
+          s = p.read_text()
+          def fix(m):
+              path = m.group(1)
+              pkg = path.split('/')[-2]
+              arch = 'all' if path.endswith('_all.deb') else 'aarch64'
+              new = idx.get((pkg, arch))
+              if not new:
+                  print('NOT FOUND:', pkg, arch); return m.group(0)
+              print('update:', path, '->', new[0])
+              return '("%s",\n     "%s")' % (new[0].removeprefix('pool/main/'), new[1])
+          s = re.sub(r'\("([^"]+\.deb)",\s*"([0-9a-f]{64})"\)', fix, s)
+          p.write_text(s)
+          PY
+
       - name: Prepare HotSpot runtime
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
