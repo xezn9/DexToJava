@@ -1,15 +1,31 @@
-# ملف بناء مُستخرج من ApkBuilder (Capacitor / Ionic, Debug).
-# ضعه في المستودع داخل .github/workflows/ ثم شغّله من تبويب Actions (Run workflow).
+# Show Java: يفك ضغط المشروع أثناء البناء ثم يبني APK (Debug).
+# مبني على android.yml الأصلي (نفس الإصدارات ونفس خطوات HotSpot)،
+# بدون الاختبارات و lint و bundle و نشر Play.
 name: ApkBuilder
+
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOTSPOT_NDK_VERSION: '28.2.13676358'
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    name: Build APK
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: 'تنزيل الكود'
-        uses: actions/checkout@v4
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: 'فك ضغط المشروع (ApkBuilder)'
         run: |
           python3 - <<'PY'
@@ -59,66 +75,81 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
-      - name: 'تحديد مجلد المشروع'
+      - name: Unzip project
         run: |
-          mapfile -t found < <(find "$GITHUB_WORKSPACE" -path '*/node_modules' -prune -o -path '*tools/hybrid-fixtures/ionic-capacitor/capacitor.config.json' -print)
-          echo "Matches: ${found[*]:-none}"
-          if [ ${#found[@]} -eq 0 ]; then
-            echo "::error::ionic-capacitor project not found in workspace. Top-level layout:"
+          # 1) ابحث عن ملف zip فيه gradlew (المشروع). 2) إذا ما لقيت، استخدم مشروع مفكوك موجود في الريبو.
+          src="$RUNNER_TEMP/src"
+          rm -rf "$src"; mkdir -p "$src"
+          zip_file=""
+          while IFS= read -r z; do
+            if unzip -Z1 "$z" 2>/dev/null | grep -qE '(^|/)gradlew$'; then zip_file="$z"; break; fi
+          done < <(find "$GITHUB_WORKSPACE" -maxdepth 3 -name '*.zip' -not -path '*/node_modules/*' -not -path '*/.git/*')
+          if [[ -n "$zip_file" ]]; then
+            echo "Unzipping: $zip_file"
+            unzip -q "$zip_file" -d "$src"
+            search_root="$src"
+          else
+            echo "No project zip found; looking for an already-extracted project in the repo."
+            search_root="$GITHUB_WORKSPACE"
+          fi
+          gradlew=$(find "$search_root" -maxdepth 4 -name gradlew -not -path '*/node_modules/*' -not -path '*/.git/*' | sort | head -n1)
+          if [[ -z "$gradlew" ]]; then
+            echo "::error::No Gradle project (gradlew) found. Repo layout:"
             ls -la "$GITHUB_WORKSPACE"
             exit 1
           fi
-          dir=$(dirname "${found[0]}")
+          dir=$(dirname "$gradlew")
+          chmod +x "$gradlew"
           echo "PROJECT_DIR=$dir" >> "$GITHUB_ENV"
-          echo "Using project dir: $dir"
-      - name: 'إعداد Java 21'
-        uses: actions/setup-java@v4
+          echo "Project directory: $dir"
+          ls -la "$dir"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: 'temurin'
-          java-version: '21'
-      - name: 'تجهيز Android SDK'
-        run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          LIC='\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n'
-          sudo mkdir -p "$SDK/licenses"
-          printf "$LIC" | sudo tee "$SDK/licenses/android-sdk-license" > /dev/null
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-      - name: 'إعداد Node 24'
-        uses: actions/setup-node@v4
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          node-version: '24'
-      - name: 'تثبيت الحزم'
-        working-directory: ${{ env.PROJECT_DIR }}
+          cache-read-only: true
+
+      - name: Prepare Android SDK
         run: |
-          corepack enable
-          pnpm install --frozen-lockfile --ignore-scripts
-      - name: 'بناء الواجهة'
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          pnpm exec vite build
-      - name: 'إضافة منصة أندرويد'
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          pnpm exec cap add android
-      - name: 'مزامنة Capacitor'
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          pnpm exec cap sync android
-      - name: 'بناء APK (Debug)'
-        working-directory: ${{ env.PROJECT_DIR }}/android
-        run: |
-          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" ||
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ||
+                ! -f "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION/source.properties" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 \
+              'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
           fi
-      - name: 'رفع ملف APK'
-        uses: actions/upload-artifact@v4
+
+      - name: Prepare HotSpot runtime
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          python3 tools/hotspot-probe/prepare-runtime.py --headless \
+            --spawn-ndk "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" "$RUNNER_TEMP/show-java-hotspot"
+
+      - name: Build APK (Debug)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          ./gradlew --no-daemon --console=plain --max-workers=4 \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -PhotspotRuntimeDir="$RUNNER_TEMP/show-java-hotspot" \
+            -PhotspotNdkDir="$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" \
+            :app:assembleDebug
+
+      - name: Collect APK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/dist/show-java-debug.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: 'apk'
-          path: '${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/**/*.apk'
-          if-no-files-found: 'error'
-          compression-level: '0'
-          retention-days: '1'
+          name: apk
+          path: dist/show-java-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
