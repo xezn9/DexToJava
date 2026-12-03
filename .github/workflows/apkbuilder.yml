@@ -10,12 +10,6 @@ jobs:
     steps:
       - name: 'تنزيل الكود'
         uses: actions/checkout@v4
-        
-              - name: 'فحص المسارات'
-        run: |
-          find . -name capacitor.config.json -not -path '*/node_modules/*'
-          find . -name package.json -not -path '*/node_modules/*' | head
-          
       - name: 'فك ضغط المشروع (ApkBuilder)'
         run: |
           python3 - <<'PY'
@@ -65,6 +59,18 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
+      - name: 'تحديد مجلد المشروع'
+        run: |
+          mapfile -t found < <(find "$GITHUB_WORKSPACE" -path '*/node_modules' -prune -o -path '*tools/hybrid-fixtures/ionic-capacitor/capacitor.config.json' -print)
+          echo "Matches: ${found[*]:-none}"
+          if [ ${#found[@]} -eq 0 ]; then
+            echo "::error::ionic-capacitor project not found in workspace. Top-level layout:"
+            ls -la "$GITHUB_WORKSPACE"
+            exit 1
+          fi
+          dir=$(dirname "${found[0]}")
+          echo "PROJECT_DIR=$dir" >> "$GITHUB_ENV"
+          echo "Using project dir: $dir"
       - name: 'إعداد Java 21'
         uses: actions/setup-java@v4
         with:
@@ -83,24 +89,24 @@ jobs:
         with:
           node-version: '24'
       - name: 'تثبيت الحزم'
-        working-directory: 'tools/hybrid-fixtures/ionic-capacitor'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts
       - name: 'بناء الواجهة'
-        working-directory: 'tools/hybrid-fixtures/ionic-capacitor'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           pnpm exec vite build
       - name: 'إضافة منصة أندرويد'
-        working-directory: 'tools/hybrid-fixtures/ionic-capacitor'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           pnpm exec cap add android
       - name: 'مزامنة Capacitor'
-        working-directory: 'tools/hybrid-fixtures/ionic-capacitor'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           pnpm exec cap sync android
       - name: 'بناء APK (Debug)'
-        working-directory: 'tools/hybrid-fixtures/ionic-capacitor/android'
+        working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
@@ -112,7 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 'apk'
-          path: 'tools/hybrid-fixtures/ionic-capacitor/android/app/build/outputs/apk/**/*.apk'
+          path: '${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/**/*.apk'
           if-no-files-found: 'error'
           compression-level: '0'
           retention-days: '1'
