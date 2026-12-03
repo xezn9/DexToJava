@@ -10,6 +10,12 @@ jobs:
     steps:
       - name: 'تنزيل الكود'
         uses: actions/checkout@v4
+        
+              - name: 'فحص المسارات'
+        run: |
+          find . -name capacitor.config.json -not -path '*/node_modules/*'
+          find . -name package.json -not -path '*/node_modules/*' | head
+          
       - name: 'فك ضغط المشروع (ApkBuilder)'
         run: |
           python3 - <<'PY'
