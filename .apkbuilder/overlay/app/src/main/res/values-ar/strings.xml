@@ -1,0 +1,36 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Show Java</string>
+    <string name="privacy_policy">سياسة الخصوصية</string>
+    <string name="privacy_policy_unavailable">تعذّر فتح سياسة الخصوصية.</string>
+    <string name="input_choose">اختيار ملف</string>
+    <string name="input_loading">جارٍ التحقق من ملف محفوظ…</string>
+    <string name="input_copying">جارٍ نسخ الملف…</string>
+    <string name="input_unsupported">اختر ملف APK أو JAR أو DEX أو ODEX قديم.</string>
+    <string name="input_malformed">الملف غير مكتمل أو لا يطابق تنسيقه.</string>
+    <string name="input_too_large">اختر ملفاً حجمه %1$s أو أقل.</string>
+    <string name="input_unreadable">تعذّر فتح الملف المحدد.</string>
+    <string name="input_io_error">تعذّرت قراءة الملف أو حفظه. تحقق من الملف ومساحة التخزين ثم حاول مجدداً.</string>
+    <string name="input_picker_unavailable">منتقي ملفات النظام غير متاح.</string>
+    <string name="installed_choose">اختيار تطبيق مثبّت</string>
+    <string name="installed_loading">جارٍ البحث عن التطبيقات القابلة للتشغيل…</string>
+    <string name="installed_unavailable">تعذّر عرض التطبيقات.</string>
+    <string name="installed_empty">لم يتم العثور على تطبيقات قابلة للتشغيل.</string>
+    <string name="engine_selection">أداة تحويل الشيفرة</string>
+    <string name="engine_cfr" translatable="false">CFR</string>
+    <string name="engine_jadx" translatable="false">JADX</string>
+    <string name="engine_vineflower" translatable="false">Vineflower</string>
+    <string name="job_odex_unsupported">تحويل ملفات ODEX القديمة غير مدعوم حالياً.</string>
+    <string name="job_preparing">جارٍ تجهيز الملف…</string>
+    <string name="job_failed">تعذّر على %2$s تحويل %1$s. تحقق من الملف ومساحة التخزين ثم حاول مجدداً.</string>
+    <string name="job_start_failed">تعذّر بدء تحويل %1$s. افتح التطبيق وحاول مجدداً.</string>
+    <string name="job_state_unavailable">تعذّرت قراءة حالة التحويل المحفوظة.</string>
+    <string name="job_action_failed">تعذّر تحديث مهمة التحويل. تحقق من مساحة التخزين ثم حاول مجدداً.</string>
+    <string name="job_notification_channel">مهام تحويل الشيفرة</string>
+    <string name="job_notification_working">جارٍ تحويل شيفرة Java دون اتصال بالإنترنت</string>
+    <string name="job_enable_notifications">تفعيل إشعارات المهام</string>
+    <plurals name="job_source_count">
+        <item quantity="one">ملف مصدر Java</item>
+        <item quantity="other">ملف مصدر Java</item>
+    </plurals>
+</resources>

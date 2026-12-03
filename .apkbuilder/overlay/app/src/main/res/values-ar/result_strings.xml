@@ -1,0 +1,60 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="history_title">History</string>
+    <plurals name="history_retention">
+        <item quantity="one">Keeps up to %1$d result. Older results share %2$s of source storage. The newest result and results in use are kept even if they exceed these limits.</item>
+        <item quantity="other">Keeps up to %1$d results. Older results share %2$s of source storage. The newest result and results in use are kept even if they exceed these limits.</item>
+    </plurals>
+    <string name="history_loading">Loading results…</string>
+    <string name="history_unavailable">Unable to read saved results.</string>
+    <string name="history_empty">Java results and inspection reports appear here.</string>
+    <plurals name="history_retention_count">
+        <item quantity="one">%1$d of %2$d result</item>
+        <item quantity="other">%1$d of %2$d results</item>
+    </plurals>
+    <plurals name="history_retention_usage">
+        <item quantity="one">%1$d of %2$d result · %3$s stored</item>
+        <item quantity="other">%1$d of %2$d results · %3$s stored</item>
+    </plurals>
+    <string name="history_retention_summary">Show Java keeps the newest result. Up to nine older results share %1$d MiB. Export a result to keep a copy.</string>
+    <string name="history_newest">Newest</string>
+    <string name="history_newest_date">Newest · %1$s</string>
+    <string name="history_deobfuscation_enabled">Deobfuscation enabled</string>
+    <string name="history_mapping_used">Symbol mapping used</string>
+    <plurals name="history_file_count">
+        <item quantity="one">%1$,d file</item>
+        <item quantity="other">%1$,d files</item>
+    </plurals>
+    <plurals name="reader_java_file_count">
+        <item quantity="one">%1$,d Java file</item>
+        <item quantity="other">%1$,d Java files</item>
+    </plurals>
+    <string name="history_delete">Delete</string>
+    <string name="history_delete_title">Delete %1$s?</string>
+    <string name="history_delete_confirm">This removes %1$s from Show Java. Exported ZIPs stay where you saved them.</string>
+    <string name="history_delete_cancel">Cancel</string>
+    <string name="history_delete_failed">Unable to delete the saved result. Try again.</string>
+    <string name="history_result_in_use">Close the result and wait for any export to finish before deleting it.</string>
+    <string name="result_back">Back</string>
+    <string name="result_loading">جارٍ تحميل النتائج…</string>
+    <string name="result_unavailable">Unable to read these sources.</string>
+    <string name="result_retry">Try again</string>
+    <string name="result_folder">Folder</string>
+    <string name="result_empty_folder">This folder is empty.</string>
+    <string name="result_select_file">Select a file to preview.</string>
+    <string name="result_previous_page">Previous page</string>
+    <string name="result_next_page">Next page</string>
+    <string name="result_export">تصدير</string>
+    <string name="result_export_default_name">decompiled</string>
+    <string name="result_export_filename">%1$s-sources.zip</string>
+    <string name="result_export_picker_unavailable">The system file picker is unavailable.</string>
+    <string name="result_export_cancel">Cancel export</string>
+    <string name="result_export_progress">Writing ZIP… %1$d%%</string>
+    <string name="result_export_keep_open">Keep open until “ZIP saved.” · %1$,d / %2$,d</string>
+    <string name="result_export_cancelling">Cancelling ZIP export…</string>
+    <string name="result_export_saved">ZIP saved.</string>
+    <string name="result_export_cancelled">ZIP export cancelled.</string>
+    <string name="result_export_cancelled_with_document">ZIP export cancelled. An incomplete ZIP may remain at the destination.</string>
+    <string name="result_export_failed">Unable to save the ZIP. Check the result and destination, then try again.</string>
+    <string name="result_export_failed_with_document">Unable to save the ZIP. An incomplete ZIP may remain at the destination.</string>
+</resources>
