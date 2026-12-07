@@ -42,7 +42,19 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
         const val MORPH = 4.8f
 
         private const val CAM = 3.2f
-        private const val MAX_DELAY = 0.5f
+        private const val MAX_DELAY = 0.35f
+
+        /** انحراف عشوائي بسيط عن الخط المستقيم (0 = خط مستقيم تماماً) */
+        private const val SCATTER = 0.03f
+
+        /** قوة الدوامة أثناء التحول (0 = بدون دوامة) */
+        private const val SWIRL = 0.9f
+
+        /** تنفّس بسيط (تكبير) وقت التحول، موحّد لكل النقاط (0 = بدون) */
+        private const val BREATH = 0.10f
+
+        /** نافذة تحسين المطابقة بين نقاط الشكلين */
+        private const val MATCH_WINDOW = 14
         private const val TWO_PI = (2.0 * PI).toFloat()
         private const val PI_F = PI.toFloat()
     }
@@ -82,6 +94,15 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
             sphere(i, o)
         },
     )
+
+    /**
+     * perms[k][i] = رقم النقطة في الشكل (k+1) التي تذهب لها النقطة i من الشكل k.
+     * المطابقة مكانية: النقاط القريبة من بعضها في الشكل القديم تروح لنقاط قريبة
+     * من بعضها في الشكل الجديد، فالشكل القديم نفسه "يتحول" للجديد بدل ما يتبعثر.
+     */
+    private val perms: Array<IntArray> = Array(shapes.size) { k ->
+        matchShapes(shapes[k], shapes[(k + 1) % shapes.size])
+    }
 
     // ---- مخرجات كل إطار ----
     /** إحداثيات الشاشة (x,y) مرتبة حسب الـ bucket: الأبعد أولاً */
@@ -154,31 +175,35 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
 
         java.util.Arrays.fill(bucketStart, 0)
 
+        val perm = perms[idx]
+
         for (i in 0 until count) {
-            // 1) تحول الشكل: موجة حسب بُعد النجمة عن المركز + شوية عشوائية
+            val t = perm[i] // النقطة المقابلة لها في الشكل الجديد
+
+            // 1) تحول الشكل: كل نقطة تروح لمقابلتها، بموجة خفيفة حسب بُعدها عن المركز
             val rad0 = min(1f, sqrt(a.x[i] * a.x[i] + a.z[i] * a.z[i]))
             val wave = if (outward) rad0 else 1f - rad0
-            val dly = (0.7f * wave + 0.3f * u[i]) * MAX_DELAY
+            val dly = (0.9f * wave + 0.1f * u[i]) * MAX_DELAY
             val p = ((prog - dly) / (1f - MAX_DELAY)).coerceIn(0f, 1f)
             val e = smoother(p)
-            var x = a.x[i] + (b.x[i] - a.x[i]) * e
-            var y = a.y[i] + (b.y[i] - a.y[i]) * e
-            var z = a.z[i] + (b.z[i] - a.z[i]) * e
+            var x = a.x[i] + (b.x[t] - a.x[i]) * e
+            var y = a.y[i] + (b.y[t] - a.y[i]) * e
+            var z = a.z[i] + (b.z[t] - a.z[i]) * e
             var s = 0f
             if (p > 0f && p < 1f) {
                 s = sin(PI_F * p)
-                // تبعثر: كل نجمة تنحرف عن الخط المستقيم وترجع (مسار منحني)
-                x += g1[i] * 0.16f * s
-                y += g2[i] * 0.16f * s
-                z += g3[i] * 0.16f * s
-                // دوامة: المركز يلف أسرع
+                // انحراف بسيط جداً عن الخط المستقيم
+                x += g1[i] * SCATTER * s
+                y += g2[i] * SCATTER * s
+                z += g3[i] * SCATTER * s
+                // دوامة خفيفة: المركز يلف أسرع (متناسقة لكل الشكل، مو عشوائية)
                 val rad = sqrt(x * x + z * z)
-                val ang = 3.2f * s / (0.40f + rad)
+                val ang = SWIRL * s / (0.40f + rad)
                 val ca = cos(ang); val sa = sin(ang)
                 val nx = x * ca + z * sa
                 val nz = -x * sa + z * ca
-                // انفجار وتنفّس: كل نجمة بقوة مختلفة
-                val k = 1f + 0.32f * s * (0.6f + 0.8f * w[i])
+                // تنفّس موحّد لكل النقاط
+                val k = 1f + BREATH * s
                 x = nx * k; z = nz * k; y *= k
             }
 
@@ -196,10 +221,13 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
 
             // 4) تصنيف: العمق + اللون + وميض
             var near = (-z2 + 1.3f) / 2.6f
-            if (twinkles[i]) near += 0.45f * sin(time * 3.2f + phase[i])
+            // الوميض ينتقل تدريجياً من خصائص النقطة القديمة لخصائص النقطة الجديدة
+            val tw0 = if (twinkles[i]) sin(time * 3.2f + phase[i]) else 0f
+            val tw1 = if (twinkles[t]) sin(time * 3.2f + phase[t]) else 0f
+            near += 0.45f * (tw0 + (tw1 - tw0) * e)
             // النجوم المتحركة تشع أكثر (يصير للموجة حافة مضيئة) + لمعان عام وقت التحول
             near += 0.5f * s
-            near += 0.35f * energy * sin(time * 8f + phase[i] * 3f)
+            near += 0.15f * energy * sin(time * 8f + phase[i] * 3f)
             val depthBin = (near.coerceIn(0f, 0.999f) * DEPTH_BINS).toInt()
             val r3 = sqrt(x * x + y * y + z * z)
             val colorBin = ((r3 / 1.05f).coerceIn(0f, 1f) * (COLOR_BINS - 1) + 0.5f).toInt()
@@ -226,6 +254,71 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
         val local = time % cycle
         val showNext = local >= HOLD + MORPH * 0.5f
         return shapes[if (showNext) (idx + 1) % n else idx].name
+    }
+
+    // =====================================================================
+    //                    مطابقة نقاط شكل بنقاط شكل آخر
+    // =====================================================================
+    private fun matchShapes(a: GalaxyShape, b: GalaxyShape): IntArray {
+        val ia = IntArray(count) { it }
+        val ib = IntArray(count) { it }
+        splitMatch(a, b, ia, ib, 0, count)
+        val perm = IntArray(count)
+        for (k in 0 until count) perm[ia[k]] = ib[k]
+
+        // تحسين محلي: نقاط متجاورة (حسب ترتيب ia) تتبادل أهدافها إذا قلّت المسافة
+        fun d2(si: Int, ti: Int): Float {
+            val dx = a.x[si] - b.x[ti]; val dy = a.y[si] - b.y[ti]; val dz = a.z[si] - b.z[ti]
+            return dx * dx + dy * dy + dz * dz
+        }
+        repeat(3) {
+            for (k in 0 until count) {
+                val i = ia[k]
+                for (d in 1..MATCH_WINDOW) {
+                    val k2 = k + d
+                    if (k2 >= count) break
+                    val j = ia[k2]
+                    val before = d2(i, perm[i]) + d2(j, perm[j])
+                    val after = d2(i, perm[j]) + d2(j, perm[i])
+                    if (after < before) {
+                        val t = perm[i]; perm[i] = perm[j]; perm[j] = t
+                    }
+                }
+            }
+        }
+        return perm
+    }
+
+    /** تقسيم تكراري (مثل k-d tree): نقسم الشكلين بنفس المحور وبنفس العدد ونكمل */
+    private fun splitMatch(a: GalaxyShape, b: GalaxyShape, ia: IntArray, ib: IntArray, lo: Int, hi: Int) {
+        val n = hi - lo
+        if (n <= 1) return
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        for (k in lo until hi) {
+            val i = ia[k]; val j = ib[k]
+            minX = min(minX, min(a.x[i], b.x[j])); maxX = max(maxX, max(a.x[i], b.x[j]))
+            minY = min(minY, min(a.y[i], b.y[j])); maxY = max(maxY, max(a.y[i], b.y[j]))
+            minZ = min(minZ, min(a.z[i], b.z[j])); maxZ = max(maxZ, max(a.z[i], b.z[j]))
+        }
+        val ex = maxX - minX; val ey = maxY - minY; val ez = maxZ - minZ
+        val ka: FloatArray; val kb: FloatArray
+        when {
+            ex >= ey && ex >= ez -> { ka = a.x; kb = b.x }
+            ey >= ez -> { ka = a.y; kb = b.y }
+            else -> { ka = a.z; kb = b.z }
+        }
+        sortRange(ia, lo, hi, ka)
+        sortRange(ib, lo, hi, kb)
+        val mid = lo + n / 2
+        splitMatch(a, b, ia, ib, lo, mid)
+        splitMatch(a, b, ia, ib, mid, hi)
+    }
+
+    private fun sortRange(idx: IntArray, lo: Int, hi: Int, key: FloatArray) {
+        val sortedPart = (lo until hi).map { idx[it] }.sortedBy { key[it] }
+        for (k in sortedPart.indices) idx[lo + k] = sortedPart[k]
     }
 
     // =====================================================================
