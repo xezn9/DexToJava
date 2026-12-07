@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.Galaxy" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#02030A</item>
+        <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

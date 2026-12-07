@@ -36,13 +36,13 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
         const val BUCKETS = DEPTH_BINS * COLOR_BINS
 
         /** ثواني البقاء على الشكل قبل التحول */
-        const val HOLD = 3.2f
+        const val HOLD = 3.0f
 
         /** ثواني التحول إلى الشكل التالي */
-        const val MORPH = 3.6f
+        const val MORPH = 4.8f
 
         private const val CAM = 3.2f
-        private const val MAX_DELAY = 0.4f
+        private const val MAX_DELAY = 0.5f
         private const val TWO_PI = (2.0 * PI).toFloat()
         private const val PI_F = PI.toFloat()
     }
@@ -56,7 +56,6 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
     private val g2 = FloatArray(count) { gauss() }
     private val g3 = FloatArray(count) { gauss() }
 
-    private val delay = FloatArray(count) { u[it] * MAX_DELAY } // الموجة تنتشر من المركز للأطراف
     private val phase = FloatArray(count) { rnd.nextFloat() * TWO_PI }
     private val twinkles = BooleanArray(count) { rnd.nextFloat() < 0.28f }
 
@@ -94,6 +93,13 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
     /** ألوان RGB (ARGB معتم) للدرجات اللونية من المركز للأطراف */
     val binColors = IntArray(COLOR_BINS)
 
+    /** طاقة التحول 0..1: تطلع وتنزل أثناء الانتقال (تستعملها الواجهة للتوهج) */
+    var energy = 0f
+        private set
+
+    private var lastTime = -1f
+    private var yawAcc = 0f
+
     private val sx = FloatArray(count)
     private val sy = FloatArray(count)
     private val bucketOf = IntArray(count)
@@ -117,39 +123,62 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
         val a = shapes[idx]
         val b = shapes[(idx + 1) % n]
 
-        // الألوان
+        // طاقة التحول (جرس ناعم: 0 وقت الثبات، 1 في منتصف الانتقال)
+        val bell = sin(PI_F * prog)
+        energy = bell * bell * (3f - 2f * bell)
+
+        // الألوان: تتحول وتتوهج نحو الأبيض أثناء الانتقال
         val pe = smoother(prog)
+        val flash = 0.5f * energy
         for (k in 0 until COLOR_BINS) {
             val t = k / (COLOR_BINS - 1f)
-            binColors[k] = lerpColor(samplePalette(a.palette, t), samplePalette(b.palette, t), pe)
+            val c = lerpColor(samplePalette(a.palette, t), samplePalette(b.palette, t), pe)
+            binColors[k] = lerpColor(c, 0xFFFFFFFF.toInt(), flash)
         }
 
-        // الكاميرا
-        val yaw = time * 0.32f + userYaw
+        // الكاميرا: الدوران ما يوقف أبداً، ويتسارع شوي وقت التحول
+        val dt = if (lastTime < 0f) 0f else (time - lastTime).coerceIn(0f, 0.1f)
+        lastTime = time
+        yawAcc += dt * (0.32f + 1.6f * energy)
+        val yaw = yawAcc + userYaw
         val pitch = (0.95f + 0.22f * sin(time * 0.17f) + userPitch).coerceIn(-1.45f, 1.45f)
         val cy = cos(yaw); val sy0 = sin(yaw)
         val cp = cos(pitch); val sp = sin(pitch)
-        val f = min(width, height) * 0.5f * CAM * zoom * 0.8f
+        // الكاميرا ترجع للخلف شوي وقت الانفجار عشان كل شي يبان
+        val f = min(width, height) * 0.5f * CAM * zoom * 0.8f * (1f - 0.10f * energy)
         val cx = width * 0.5f
         val cyScreen = height * 0.5f
+
+        // اتجاه الموجة: تنتشر من المركز للأطراف، والتحول اللي بعده بالعكس
+        val outward = idx % 2 == 0
 
         java.util.Arrays.fill(bucketStart, 0)
 
         for (i in 0 until count) {
-            // 1) تحول الشكل
-            val p = ((prog - delay[i]) / (1f - MAX_DELAY)).coerceIn(0f, 1f)
+            // 1) تحول الشكل: موجة حسب بُعد النجمة عن المركز + شوية عشوائية
+            val rad0 = min(1f, sqrt(a.x[i] * a.x[i] + a.z[i] * a.z[i]))
+            val wave = if (outward) rad0 else 1f - rad0
+            val dly = (0.7f * wave + 0.3f * u[i]) * MAX_DELAY
+            val p = ((prog - dly) / (1f - MAX_DELAY)).coerceIn(0f, 1f)
             val e = smoother(p)
             var x = a.x[i] + (b.x[i] - a.x[i]) * e
             var y = a.y[i] + (b.y[i] - a.y[i]) * e
             var z = a.z[i] + (b.z[i] - a.z[i]) * e
+            var s = 0f
             if (p > 0f && p < 1f) {
-                val s = sin(PI_F * p)
+                s = sin(PI_F * p)
+                // تبعثر: كل نجمة تنحرف عن الخط المستقيم وترجع (مسار منحني)
+                x += g1[i] * 0.16f * s
+                y += g2[i] * 0.16f * s
+                z += g3[i] * 0.16f * s
+                // دوامة: المركز يلف أسرع
                 val rad = sqrt(x * x + z * z)
-                val ang = 2.4f * s / (0.45f + rad)      // دوامة: المركز يلف أسرع
+                val ang = 3.2f * s / (0.40f + rad)
                 val ca = cos(ang); val sa = sin(ang)
                 val nx = x * ca + z * sa
                 val nz = -x * sa + z * ca
-                val k = 1f + 0.22f * s                  // "نفَس" خفيف أثناء الانتقال
+                // انفجار وتنفّس: كل نجمة بقوة مختلفة
+                val k = 1f + 0.32f * s * (0.6f + 0.8f * w[i])
                 x = nx * k; z = nz * k; y *= k
             }
 
@@ -165,9 +194,12 @@ class GalaxyEngine(val count: Int = 3500, seed: Int = 7) {
             sx[i] = cx + x1 * kp
             sy[i] = cyScreen - y2 * kp
 
-            // 4) تصنيف: العمق + اللون (حسب البعد عن المركز) + وميض
+            // 4) تصنيف: العمق + اللون + وميض
             var near = (-z2 + 1.3f) / 2.6f
             if (twinkles[i]) near += 0.45f * sin(time * 3.2f + phase[i])
+            // النجوم المتحركة تشع أكثر (يصير للموجة حافة مضيئة) + لمعان عام وقت التحول
+            near += 0.5f * s
+            near += 0.35f * energy * sin(time * 8f + phase[i] * 3f)
             val depthBin = (near.coerceIn(0f, 0.999f) * DEPTH_BINS).toInt()
             val r3 = sqrt(x * x + y * y + z * z)
             val colorBin = ((r3 / 1.05f).coerceIn(0f, 1f) * (COLOR_BINS - 1) + 0.5f).toInt()

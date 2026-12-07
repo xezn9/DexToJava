@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
+/** true = ترجع نجوم الخلفية الصغيرة */
+private const val SHOW_BG_STARS = false
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +90,7 @@ fun GalaxyScreen() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF02030A))
+            .background(Color.Black)
     ) {
         Canvas(
             Modifier
@@ -107,29 +110,35 @@ fun GalaxyScreen() {
 
             engine.update(time, dragYaw, dragPitch, zoom, w, h)
 
-            // توهج النواة
-            val core = Color(engine.binColors[0])
-            val glowR = minOf(w, h) * 0.38f * zoom
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(core.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(w / 2f, h / 2f),
+            val en = engine.energy
+
+            // توهج النواة: يظهر فقط وقت التحول، ووقت الثبات الخلفية سوداء تماماً
+            if (en > 0.01f) {
+                val core = Color(engine.binColors[0])
+                val glowR = minOf(w, h) * (0.25f + 0.30f * en) * zoom
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(core.copy(alpha = 0.34f * en), Color.Transparent),
+                        center = Offset(w / 2f, h / 2f),
+                        radius = glowR,
+                    ),
                     radius = glowR,
-                ),
-                radius = glowR,
-                center = Offset(w / 2f, h / 2f),
-            )
+                    center = Offset(w / 2f, h / 2f),
+                )
+            }
 
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
 
-                // نجوم الخلفية
-                for (i in 0 until bgStars.size step 2) {
-                    bgBuffer[i] = bgStars[i] * w
-                    bgBuffer[i + 1] = bgStars[i + 1] * h
+                // نجوم الخلفية (مطفية: الخلفية سوداء تماماً)
+                if (SHOW_BG_STARS) {
+                    for (i in 0 until bgStars.size step 2) {
+                        bgBuffer[i] = bgStars[i] * w
+                        bgBuffer[i + 1] = bgStars[i + 1] * h
+                    }
+                    bgPaint.strokeWidth = 1.3f * d
+                    nc.drawPoints(bgBuffer, bgPaint)
                 }
-                bgPaint.strokeWidth = 1.3f * d
-                nc.drawPoints(bgBuffer, bgPaint)
 
                 // نجوم المجرة: bucket بعد bucket (الأبعد أولاً)
                 for (bk in 0 until GalaxyEngine.BUCKETS) {
@@ -139,9 +148,9 @@ fun GalaxyScreen() {
                     val depth = bk / GalaxyEngine.COLOR_BINS
                     val colorBin = bk % GalaxyEngine.COLOR_BINS
                     val f = depth / (GalaxyEngine.DEPTH_BINS - 1f)
-                    val alpha = (90 + 165 * f).toInt()
+                    val alpha = (90 + 165 * f + 50 * en).toInt().coerceAtMost(255)
                     val p = paints[bk]
-                    p.strokeWidth = (1.1f + 2.3f * f) * d
+                    p.strokeWidth = (1.1f + 2.3f * f) * (1f + 0.35f * en) * d
                     p.color = (alpha shl 24) or (engine.binColors[colorBin] and 0xFFFFFF)
                     nc.drawPoints(engine.sorted, start * 2, (end - start) * 2, p)
                 }
