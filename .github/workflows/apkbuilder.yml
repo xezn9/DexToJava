@@ -1,32 +1,15 @@
-# Show Java: يفك ضغط المشروع أثناء البناء ثم يبني APK (Debug).
-# مبني على android.yml الأصلي (نفس الإصدارات ونفس خطوات HotSpot)،
-# بدون الاختبارات و lint و bundle و نشر Play.
+# ملف مُولَّد تلقائياً بواسطة ApkBuilder (Android (Gradle)) — يُستبدل عند كل بناء، لا تعدّله يدوياً.
 name: ApkBuilder
-
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-env:
-  HOTSPOT_NDK_VERSION: '28.2.13676358'
-
 jobs:
   build:
-    name: Build APK
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Check out sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: 'فك ضغط المشروع (ApkBuilder)'
+      - name: 'تنزيل الكود'
+        uses: actions/checkout@v4
+      - name: 'فك ضغط المشروع'
         run: |
           python3 - <<'PY'
           import glob, io, os, shutil, zipfile
@@ -75,113 +58,106 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
-      - name: Unzip project
-        run: |
-          # 1) ابحث عن ملف zip فيه gradlew (المشروع). 2) إذا ما لقيت، استخدم مشروع مفكوك موجود في الريبو.
-          src="$RUNNER_TEMP/src"
-          rm -rf "$src"; mkdir -p "$src"
-          zip_file=""
-          while IFS= read -r z; do
-            if unzip -Z1 "$z" 2>/dev/null | grep -qE '(^|/)gradlew$'; then zip_file="$z"; break; fi
-          done < <(find "$GITHUB_WORKSPACE" -maxdepth 3 -name '*.zip' -not -path '*/node_modules/*' -not -path '*/.git/*')
-          if [[ -n "$zip_file" ]]; then
-            echo "Unzipping: $zip_file"
-            unzip -q "$zip_file" -d "$src"
-            search_root="$src"
-          else
-            echo "No project zip found; looking for an already-extracted project in the repo."
-            search_root="$GITHUB_WORKSPACE"
-          fi
-          gradlew=$(find "$search_root" -maxdepth 4 -name gradlew -not -path '*/node_modules/*' -not -path '*/.git/*' | sort | head -n1)
-          if [[ -z "$gradlew" ]]; then
-            echo "::error::No Gradle project (gradlew) found. Repo layout:"
-            ls -la "$GITHUB_WORKSPACE"
-            exit 1
-          fi
-          dir=$(dirname "$gradlew")
-          chmod +x "$gradlew"
-          echo "PROJECT_DIR=$dir" >> "$GITHUB_ENV"
-          echo "Project directory: $dir"
-          ls -la "$dir"
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: 'إعداد Java 17'
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-read-only: true
-
-      - name: Prepare Android SDK
+      - name: 'تجهيز Android SDK'
         run: |
-          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" ||
-                ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ||
-                ! -f "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION/source.properties" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 \
-              'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
-          fi
-
-      - name: Refresh Termux pins
-        working-directory: ${{ env.PROJECT_DIR }}
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          LIC='\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n'
+          sudo mkdir -p "$SDK/licenses"
+          printf "$LIC" | sudo tee -a "$SDK/licenses/android-sdk-license" > /dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+      - name: 'إعداد Gradle'
+        uses: gradle/actions/setup-gradle@v4
+      - name: 'تسريع Gradle'
+        working-directory: 'project/'
         run: |
-          python3 - <<'PY'
-          import re, pathlib, urllib.request
-          idx = {}
-          for arch in ('aarch64', 'all'):
-              url = f'https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-{arch}/Packages'
+          python3 - <<'PY' || true
+          import os, re
+          try:
+              home = os.environ.get('GRADLE_USER_HOME') or os.path.join(os.path.expanduser('~'), '.gradle')
+              os.makedirs(home, exist_ok=True)
+              props, multi = {}, set()
               try:
-                  txt = urllib.request.urlopen(url, timeout=90).read().decode()
-              except Exception as e:
-                  print('skip', url, e); continue
-              for block in txt.split('\n\n'):
-                  f = dict(l.split(': ', 1) for l in block.splitlines()
-                           if ': ' in l and not l.startswith(' '))
-                  if 'Package' in f and 'Filename' in f:
-                      idx[(f['Package'], f['Architecture'])] = (f['Filename'], f['SHA256'])
-          p = pathlib.Path('tools/hotspot-probe/prepare-runtime.py')
-          s = p.read_text()
-          def fix(m):
-              path = m.group(1)
-              pkg = path.split('/')[-2]
-              arch = 'all' if path.endswith('_all.deb') else 'aarch64'
-              new = idx.get((pkg, arch))
-              if not new:
-                  print('NOT FOUND:', pkg, arch); return m.group(0)
-              print('update:', path, '->', new[0])
-              return '("%s",\n     "%s")' % (new[0].removeprefix('pool/main/'), new[1])
-          s = re.sub(r'\("([^"]+\.deb)",\s*"([0-9a-f]{64})"\)', fix, s)
-          p.write_text(s)
+                  with open('gradle.properties', encoding='utf-8', errors='replace') as f:
+                      raw = f.read()
+              except OSError:
+                  raw = ''
+              for ln in raw.splitlines():
+                  t = ln.strip()
+                  if not t or t[0] in '#!':
+                      continue
+                  m = re.match(r'^([A-Za-z0-9_.\-]+)\s*[=:]\s*(.*)$', t)
+                  if m:
+                      props[m.group(1)] = m.group(2)
+                      if m.group(2).endswith('\\'):
+                          multi.add(m.group(1))
+              add = []
+              for k, v in (('org.gradle.parallel', 'true'), ('org.gradle.vfs.watch', 'false')):
+                  if k not in props:
+                      add.append(k + '=' + v)
+              key = 'org.gradle.jvmargs'
+              if key not in multi:
+                  cur = props.get(key)
+                  if cur is None:
+                      add.append(key + '=-Xmx3g -Dfile.encoding=UTF-8')
+                  else:
+                      m = re.search(r'-Xmx(\d+)([kKmMgG]?)', cur)
+                      if m:
+                          mult = {'k': 1 / 1024, 'm': 1, 'g': 1024, '': 1 / 1048576}[m.group(2).lower()]
+                          if int(m.group(1)) * mult < 2048:
+                              add.append(key + '=' + cur[:m.start()] + '-Xmx3g' + cur[m.end():])
+                      else:
+                          add.append(key + '=' + cur + ' -Xmx3g')
+              if add:
+                  with open(os.path.join(home, 'gradle.properties'), 'a', encoding='utf-8') as f:
+                      f.write('\n# apkbuilder speed\n' + '\n'.join(add) + '\n')
+              print('تسريع Gradle:', '; '.join(add) if add else 'لا تغيير (إعدادات المشروع كافية)')
+          except Exception as e:
+              print('تخطي تسريع Gradle:', e)
           PY
-
-      - name: Prepare HotSpot runtime
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: 'تجهيز وضع Release (تصغير الحجم)'
         run: |
-          python3 tools/hotspot-probe/prepare-runtime.py --headless \
-            --spawn-ndk "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" "$RUNNER_TEMP/show-java-hotspot"
-
-      - name: Build APK (Debug)
-        working-directory: ${{ env.PROJECT_DIR }}
+          D="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$D"
+          cat > "$D/apkbuilder-release.gradle" <<'GRADLE_INIT'
+          allprojects { p ->
+              p.tasks.configureEach { t ->
+                  if (t.name.startsWith('lintVital')) { t.enabled = false }
+              }
+              p.afterEvaluate {
+                  def android = p.extensions.findByName('android')
+                  if (android != null && p.plugins.hasPlugin('com.android.application')) {
+                      def rel = android.buildTypes.findByName('release')
+                      if (rel != null) {
+                          rel.minifyEnabled = true
+                          rel.shrinkResources = true
+                          rel.proguardFiles(android.getDefaultProguardFile('proguard-android-optimize.txt'))
+                          def dbg = android.buildTypes.findByName('debug')
+                          rel.signingConfig = (dbg != null && dbg.signingConfig != null) ? dbg.signingConfig : android.signingConfigs.getByName('debug')
+                      }
+                  }
+              }
+          }
+          GRADLE_INIT
+      - name: 'بناء APK (Release)'
+        working-directory: 'project/'
         run: |
-          ./gradlew --no-daemon --console=plain --max-workers=4 \
-            -Pkotlin.compiler.execution.strategy=in-process \
-            -PhotspotRuntimeDir="$RUNNER_TEMP/show-java-hotspot" \
-            -PhotspotNdkDir="$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" \
-            :app:assembleDebug
-
-      - name: Collect APK
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/dist/show-java-debug.apk"
-          ls -lh "$GITHUB_WORKSPACE/dist"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew assembleRelease --stacktrace
+          else
+            gradle assembleRelease --stacktrace
+          fi
+      - name: 'رفع ملف APK'
+        uses: actions/upload-artifact@v4
         with:
-          name: apk
-          path: dist/show-java-debug.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+          name: 'apk'
+          path: 'project//**/build/outputs/apk/**/*.apk'
+          if-no-files-found: 'error'
+          compression-level: '0'
+          retention-days: '1'
