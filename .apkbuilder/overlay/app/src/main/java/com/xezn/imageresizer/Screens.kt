@@ -70,6 +70,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -1678,6 +1679,17 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
         }
     }
 
+    // أي تعديل بالواجهة عن حالتها وقت الفتح → الزر يتحول من (×) إلى (تم)
+    fun snapshot(): List<Any?> = listOf(
+        pendingDark ?: settings.darkMode, settings.dotsBackground, settings.barShrinkEnabled,
+        settings.accentIndex, settings.customAccent, settings.accentHue, settings.accentSat, settings.accentVal,
+        settings.refraction, settings.blurLevel, settings.transparency, settings.iridescence,
+        pendingIcon ?: settings.iconIndex
+    )
+    var baseline by remember { mutableStateOf(snapshot()) }
+    LaunchedEffect(state.visible) { if (state.visible) baseline = snapshot() }
+    val dirty by remember { derivedStateOf { snapshot() != baseline } }
+
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     Box(
         Modifier
@@ -1723,24 +1735,24 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
             Row(Modifier.fillMaxWidth().rise(c), verticalAlignment = Alignment.CenterVertically) {
                 Text("ثيم التطبيق", color = ui.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                Text(
-                    "تم", color = onColor(ui.accent), fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(ui.accent)
-                        .clickable {
-                            // "تم": هنا بس تنطبق أيقونة التطبيق الجديدة (لو تغيّرت)
-                            pendingIcon?.let { i ->
-                                if (i != settings.iconIndex) {
-                                    settings.updateIcon(i)
-                                    toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
-                                }
-                            }
-                            pendingIcon = null
-                            state.close()
+                // (×) وإذا صار أي تعديل يتحول بالانيميشن إلى (تم)
+                DoneCloseButton(
+                    done = dirty,
+                    closeColor = if (ui.dark) Color(0xFF2C2C2E) else Color(0xFFE3E3E8),
+                    doneColor = ui.accent,
+                    onDoneColor = onColor(ui.accent),
+                    onCloseColor = ui.text
+                ) {
+                    // "تم": هنا بس تنطبق أيقونة التطبيق الجديدة (لو تغيّرت)
+                    pendingIcon?.let { i ->
+                        if (i != settings.iconIndex) {
+                            settings.updateIcon(i)
+                            toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
                         }
-                        .padding(horizontal = 22.dp, vertical = 10.dp)
-                )
+                    }
+                    pendingIcon = null
+                    state.close()
+                }
             }
         Section(c, ui, footer = "شغّلها للخلفية المنقطة، وطفّها للخلفية السوداء السادة.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
