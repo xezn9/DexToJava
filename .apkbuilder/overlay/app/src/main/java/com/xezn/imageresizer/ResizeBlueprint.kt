@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -60,6 +59,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -192,7 +192,7 @@ private fun DimStageContent(
     stageH: Float
 ) {
     // هوامش لخطوط القياس: يسار (الطول)، تحت (العرض)
-    val mL = 62f
+    val mL = 72f
     val mR = 22f
     val mT = 40f
     val mB = 64f
@@ -220,17 +220,24 @@ private fun DimStageContent(
     val bottom = top + fh
 
     val bitmap = remember(image) { image.preview.asImageBitmap() }
-    val changed = w > 0 && h > 0 && (w != image.origW || h != image.origH)
 
     Box(Modifier.fillMaxSize()) {
-        // الصورة (تتمطط لأن التصدير يمطّها للأبعاد المطلوبة بالضبط)
+        // مساحة الإطار الجديد: لو أكبر من الصورة تبين المساحة الزايدة بلون خفيف
+        Box(
+            modifier = Modifier
+                .offset(left.dp, top.dp)
+                .size(fw.dp, fh.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ui.accent.copy(alpha = 0.14f))
+        )
+        // الصورة تبقى بحجمها الأصلي بالنص، والإطار ونقاطه هم اللي يكبرون أو يصغرون حولها
         Image(
             bitmap = bitmap,
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
-                .offset(left.dp, top.dp)
-                .size(fw.dp, fh.dp)
+                .offset((cx - gw / 2f).dp, (cy - gh / 2f).dp)
+                .size(gw.dp, gh.dp)
                 .clip(RoundedCornerShape(10.dp))
         )
 
@@ -238,19 +245,6 @@ private fun DimStageContent(
         Canvas(Modifier.fillMaxSize()) {
             val d = density
             fun p(v: Float) = v * d
-
-            if (changed) {
-                drawRoundRect(
-                    color = ui.text.copy(alpha = 0.40f),
-                    topLeft = Offset(p(cx - gw / 2f), p(cy - gh / 2f)),
-                    size = Size(p(gw), p(gh)),
-                    cornerRadius = CornerRadius(p(10f)),
-                    style = Stroke(
-                        width = p(1.2f),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(p(7f), p(6f)))
-                    )
-                )
-            }
 
             drawRoundRect(
                 color = ui.accent,
@@ -262,7 +256,7 @@ private fun DimStageContent(
 
             // خطوط التمديد (خفيفة) من الزوايا لخط القياس
             val dimY = bottom + 26f
-            val dimX = left - 26f
+            val dimX = left - 34f
             val ext = ui.text.copy(alpha = 0.22f)
             drawLine(ext, Offset(p(left), p(bottom)), Offset(p(left), p(dimY + 6f)), p(1f))
             drawLine(ext, Offset(p(right), p(bottom)), Offset(p(right), p(dimY + 6f)), p(1f))
@@ -301,7 +295,7 @@ private fun DimStageContent(
         // كبسولة الطول (على خط القياس الجانبي)
         Box(
             modifier = Modifier
-                .offset((left - 26f - 30f).dp, (top + fh / 2f - 12f).dp)
+                .offset((left - 34f - 30f).dp, (top + fh / 2f - 12f).dp)
                 .width(60.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -459,7 +453,6 @@ private fun DimFieldRow(
             maxLines = 1,
             softWrap = false
         )
-        Spacer(Modifier.weight(1f))
         BasicTextField(
             value = value,
             onValueChange = onChange,
@@ -467,15 +460,16 @@ private fun DimFieldRow(
             textStyle = TextStyle(
                 color = ui.text,
                 fontSize = 30.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.End
             ),
             cursorBrush = SolidColor(ui.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier
-                .widthIn(min = 48.dp, max = 130.dp)
+                .weight(1f)
                 .focusRequester(focus),
             decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     if (value.isEmpty()) {
                         Text(
                             "0",

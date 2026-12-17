@@ -505,10 +505,10 @@ private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
     val animating = t < LOCK_TOTAL_MS
     val motion = if (locked) Locking else Unlocking
 
-    // نفس الألوان القديمة: برتقالي للمقفول ولون البطاقة لغير المقفول
+    // بلون التطبيق للمقفول ولون البطاقة لغير المقفول
     val tint = if (animating) motion.tint.at(t) else if (locked) 1f else 0f
     val flash = if (animating) motion.flash.at(t) else 0f
-    val color = lerp(lerp(ui.cardBg, IosColors.Orange, tint), Color.White, flash)
+    val color = lerp(lerp(ui.cardBg, ui.accent, tint), Color.White, flash)
 
     val width = if (animating) motion.width.at(t) else 1f
     val height = if (animating) motion.height.at(t) else 1f
@@ -799,7 +799,17 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             sizeText = f
                         }
                     },
-                    onUnitChange = { unit = it },
+                    onUnitChange = { u ->
+                        // التحويل لـ MB: لو الرقم أكبر من الحد (10 MB) يصير 10 ميجابايت تلقائياً ويطلع التنبيه
+                        val num = sizeText.toDoubleOrNull()
+                        if (num != null && num * (if (u == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
+                            unit = 1
+                            sizeText = "10"
+                            limitTick++
+                        } else {
+                            unit = u
+                        }
+                    },
                     onBytesChange = { setBytes(it) },
                     limitHint = limitHint
                 )
