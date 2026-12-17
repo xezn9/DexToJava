@@ -439,18 +439,18 @@ fun SizeDialCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 30.dp)
+                        .padding(bottom = 4.dp)
                         .graphicsLayer {
                             alpha = hintAlpha
                             translationY = (1f - hintAlpha) * 8.dp.toPx()
                         }
                         .clip(CircleShape)
-                        .background(IosColors.Orange.copy(alpha = 0.2f))
+                        .background(ui.accent.copy(alpha = if (ui.dark) 0.22f else 0.14f))
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
                         "أقصى شيء 10 ميجابايت",
-                        color = IosColors.Orange,
+                        color = lerp(ui.accent, ui.text, 0.35f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,

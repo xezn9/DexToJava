@@ -581,32 +581,37 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ratio = if (w > 0 && h > 0) w.toFloat() / h.toFloat()
     else if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
-
-        // بطاقة المعاينة = زر اختيار الصورة
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            PickPreviewCard(ui, current, ratio, w, h, busy) {
-                if (gallery != null) gallery.open { onPicked(it) }
-                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        // الصورة المختارة تطلع بالوراء مغبّشة وتختفي تدريجياً من الأسفل (نفس شاشة الصيغة)
+        Crossfade(targetState = current, animationSpec = tween(500), label = "bg") { img ->
+            if (img != null) FormatBackdropImage(img, ui.dark, scroll)
         }
 
-        // العرض | قفل النسبة | الطول
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DimensionCard(
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
+
+            // منصّة المخطط: الإطار يتمدد حياً مع خطوط القياس (ونفسها زر اختيار/تغيير الصورة)
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                DimStage(ui, current, w, h, busy) {
+                    if (gallery != null) gallery.open { onPicked(it) }
+                    else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            }
+
+            // العرض والطول: صفّان يربطهم قوس فيه زر القفل
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rise(c),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DimInputs(
                     ui = ui,
-                    title = "العرض",
-                    icon = R.drawable.ic_row_width,
-                    iconBg = IosColors.Indigo,
-                    value = wText,
-                    onChange = { v ->
+                    wText = wText,
+                    hText = hText,
+                    locked = lockRatio,
+                    onW = { v ->
                         val d = v.filter { it.isDigit() }.take(5)
                         wText = d
                         val img = image
@@ -615,18 +620,7 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                Box(Modifier.width(56.dp).zIndex(1f), contentAlignment = Alignment.Center) {
-                    RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio }
-                }
-                DimensionCard(
-                    ui = ui,
-                    title = "الطول",
-                    icon = R.drawable.ic_row_height,
-                    iconBg = IosColors.Purple,
-                    value = hText,
-                    onChange = { v ->
+                    onH = { v ->
                         val d = v.filter { it.isDigit() }.take(5)
                         hText = d
                         val img = image
@@ -635,76 +629,71 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    lockButton = { RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio } }
+                )
+                IosFooter(
+                    ui,
+                    if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
+                    else "الأبعاد بالبكسل. النسبة غير مقفلة: كل قياس مستقل عن الثاني."
                 )
             }
-            IosFooter(
-                ui,
-                if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
-                else "الأبعاد بالبكسل. النسبة غير مقفلة: كل قياس مستقل عن الثاني."
-            )
-        }
 
-        // عجلة التحجيم السريع (من FeatureWheel في HyperSpring)
-        val activeScale = if (current != null && w > 0 && h > 0) {
-            ScaleSteps.indexOfFirst { p ->
-                scaledDim(current.origW, p) == w && scaledDim(current.origH, p) == h
-            }.takeIf { it >= 0 }
-        } else null
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                "تحجيم سريع",
-                color = ui.subText,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            ScaleWheel(
+            // مسطرة التحجيم السريع: انقر أو اسحب المؤشر
+            val activeScale = if (current != null && w > 0 && h > 0) {
+                ScaleSteps.indexOfFirst { p ->
+                    scaledDim(current.origW, p) == w && scaledDim(current.origH, p) == h
+                }.takeIf { it >= 0 }
+            } else null
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rise(c),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "تحجيم سريع",
+                    color = ui.subText,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                ScaleRuler(
+                    ui = ui,
+                    steps = ScaleSteps,
+                    activeIndex = activeScale,
+                    enabled = current != null,
+                    onPick = { idx ->
+                        val img = image
+                        if (img != null) {
+                            wText = scaledDim(img.origW, ScaleSteps[idx]).toString()
+                            hText = scaledDim(img.origH, ScaleSteps[idx]).toString()
+                        }
+                    }
+                )
+                IosFooter(ui, "انقر على نسبة أو اسحب المؤشر، وتنطبق على العرض والطول مباشرة.")
+            }
+
+            GlassButton(
+                text = if (busy) "جارٍ التصدير..." else "تصدير الصورة",
                 ui = ui,
-                labels = ScaleSteps.map { "$it%" },
-                subLabels = ScaleSteps.map { p ->
-                    if (current != null) "${scaledDim(current.origW, p)} × ${scaledDim(current.origH, p)}" else ""
-                },
-                activeIndex = activeScale,
-                enabled = current != null,
-                initialIndex = ScaleSteps.indexOf(100),
-                resetKey = current?.uri,
-                onSettled = { idx ->
-                    val img = image
-                    if (img != null) {
-                        wText = scaledDim(img.origW, ScaleSteps[idx]).toString()
-                        hText = scaledDim(img.origH, ScaleSteps[idx]).toString()
+                enabled = !busy && current != null,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) {
+                val img = image
+                if (img == null) {
+                    toast(ctx, "اختر صورة أولاً")
+                } else if (w < 1 || h < 1 || w > 12000 || h > 12000 || w.toLong() * h > 50_000_000L) {
+                    toast(ctx, "أبعاد غير صالحة (الحد الأقصى 12000 بكسل وأقل من 50 مليون بكسل)")
+                } else {
+                    val prefs = settings.exportPrefs()
+                    scope.launch {
+                        busy = true
+                        val result = withContext(Dispatchers.Default) {
+                            runCatching { ImageUtils.exportResized(ctx, img, w, h, prefs) }
+                                .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+                        }
+                        busy = false
+                        toast(ctx, result.message)
                     }
-                }
-            )
-            IosFooter(ui, "لفّ العجلة واختر النسبة، وتنطبق على العرض والطول مباشرة.")
-        }
-
-        GlassButton(
-            text = if (busy) "جارٍ التصدير..." else "تصدير الصورة",
-            ui = ui,
-            enabled = !busy && current != null,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            val img = image
-            if (img == null) {
-                toast(ctx, "اختر صورة أولاً")
-            } else if (w < 1 || h < 1 || w > 12000 || h > 12000 || w.toLong() * h > 50_000_000L) {
-                toast(ctx, "أبعاد غير صالحة (الحد الأقصى 12000 بكسل وأقل من 50 مليون بكسل)")
-            } else {
-                val prefs = settings.exportPrefs()
-                scope.launch {
-                    busy = true
-                    val result = withContext(Dispatchers.Default) {
-                        runCatching { ImageUtils.exportResized(ctx, img, w, h, prefs) }
-                            .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
-                    }
-                    busy = false
-                    toast(ctx, result.message)
                 }
             }
         }
@@ -775,74 +764,82 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
-
-        // شريط الملف (نفسه زر اختيار/تغيير الصورة)
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            SizeFileStrip(ui, current, busy) { openPicker() }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        // الصورة المختارة تطلع بالوراء مغبّشة وتختفي تدريجياً من الأسفل (نفس شاشة الصيغة)
+        Crossfade(targetState = current, animationSpec = tween(500), label = "bg") { img ->
+            if (img != null) FormatBackdropImage(img, ui.dark, scroll)
         }
 
-        // المقياس الدائري: اسحب المقبض أو اكتب الرقم
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            SizeDialCard(
-                ui = ui,
-                sizeText = sizeText,
-                unit = unit,
-                refBytes = refBytes,
-                currentBytes = current?.sizeBytes,
-                onTextChange = { v ->
-                    val f = v.filter { it.isDigit() || it == '.' }.take(8)
-                    val num = f.toDoubleOrNull()
-                    // رقم أكبر من الحد: يتحول تلقائياً لـ 10 ميجابايت ويطلع التنبيه
-                    if (num != null && num * (if (unit == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
-                        unit = 1
-                        sizeText = "10"
-                        limitTick++
-                    } else {
-                        sizeText = f
-                    }
-                },
-                onUnitChange = { unit = it },
-                onBytesChange = { setBytes(it) },
-                limitHint = limitHint
-            )
-        }
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
 
-        IosFooter(
-            ui,
-            "اسحب المقبض على القرص أو اكتب الرقم مباشرة. يطلع الملف بالحجم المطلوب بالضبط (بالبايت)، وإذا الحجم أكبر من الصورة يُضاف حشو غير مرئي ولا يتأثر شكل الصورة. وإذا أصغر منها تُضغط بأعلى جودة ممكنة، وصيغة PNG لا تدعم ضبط الجودة فتُصغَّر الأبعاد تلقائياً. الحجم محسوب بنظام 1 KB = 1024 بايت.",
-            Modifier.rise(c)
-        )
+            // شريط الملف (نفسه زر اختيار/تغيير الصورة)
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                SizeFileStrip(ui, current, busy) { openPicker() }
+            }
 
-        GlassButton(
-            text = if (busy) "جارٍ المعالجة..." else "ضغط وتصدير",
-            ui = ui,
-            enabled = !busy && current != null,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            val img = image
-            val value = sizeText.toDoubleOrNull()
-            if (img == null) {
-                toast(ctx, "اختر صورة أولاً")
-            } else if (value == null || value <= 0.0) {
-                toast(ctx, "أدخل حجماً صحيحاً")
-            } else {
-                val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
-                if (target < 5 * 1024L) {
-                    toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
-                } else if (target > 10L * 1024L * 1024L) {
-                    toast(ctx, "أقصى شيء 10 ميجابايت")
-                } else {
-                    val prefs = settings.exportPrefs()
-                    scope.launch {
-                        busy = true
-                        val result = withContext(Dispatchers.Default) {
-                            runCatching { ImageUtils.exportToSize(ctx, img, target, prefs) }
-                                .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+            // المقياس الدائري: اسحب المقبض أو اكتب الرقم
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                SizeDialCard(
+                    ui = ui,
+                    sizeText = sizeText,
+                    unit = unit,
+                    refBytes = refBytes,
+                    currentBytes = current?.sizeBytes,
+                    onTextChange = { v ->
+                        val f = v.filter { it.isDigit() || it == '.' }.take(8)
+                        val num = f.toDoubleOrNull()
+                        // رقم أكبر من الحد: يتحول تلقائياً لـ 10 ميجابايت ويطلع التنبيه
+                        if (num != null && num * (if (unit == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
+                            unit = 1
+                            sizeText = "10"
+                            limitTick++
+                        } else {
+                            sizeText = f
                         }
-                        busy = false
-                        toast(ctx, result.message)
+                    },
+                    onUnitChange = { unit = it },
+                    onBytesChange = { setBytes(it) },
+                    limitHint = limitHint
+                )
+            }
+
+            IosFooter(
+                ui,
+                "اسحب المقبض على القرص أو اكتب الرقم مباشرة. يطلع الملف بالحجم المطلوب بالضبط (بالبايت)، وإذا الحجم أكبر من الصورة يُضاف حشو غير مرئي ولا يتأثر شكل الصورة. وإذا أصغر منها تُضغط بأعلى جودة ممكنة، وصيغة PNG لا تدعم ضبط الجودة فتُصغَّر الأبعاد تلقائياً. الحجم محسوب بنظام 1 KB = 1024 بايت.",
+                Modifier.rise(c)
+            )
+
+            GlassButton(
+                text = if (busy) "جارٍ المعالجة..." else "ضغط وتصدير",
+                ui = ui,
+                enabled = !busy && current != null,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) {
+                val img = image
+                val value = sizeText.toDoubleOrNull()
+                if (img == null) {
+                    toast(ctx, "اختر صورة أولاً")
+                } else if (value == null || value <= 0.0) {
+                    toast(ctx, "أدخل حجماً صحيحاً")
+                } else {
+                    val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
+                    if (target < 5 * 1024L) {
+                        toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
+                    } else if (target > 10L * 1024L * 1024L) {
+                        toast(ctx, "أقصى شيء 10 ميجابايت")
+                    } else {
+                        val prefs = settings.exportPrefs()
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.Default) {
+                                runCatching { ImageUtils.exportToSize(ctx, img, target, prefs) }
+                                    .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+                            }
+                            busy = false
+                            toast(ctx, result.message)
+                        }
                     }
                 }
             }
