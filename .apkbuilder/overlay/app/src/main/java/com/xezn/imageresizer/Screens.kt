@@ -1476,7 +1476,25 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             FormatTiles(ui, settings)
         }
 
-        Section(c, ui) {
+        val folderName = remember(settings.folderPath, settings.folderUri) {
+            when {
+                settings.folderPath.isNotBlank() -> File(settings.folderPath).name
+                settings.folderUri.isBlank() -> null
+                else -> runCatching {
+                    DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
+                }.getOrNull()
+            }
+        }
+        val folderLabel = remember(settings.folderPath, folderName) {
+            if (settings.folderPath.isNotBlank()) storageRelativeLabel(File(settings.folderPath)) else folderName
+        }
+        // بطاقة واحدة مقسّمة: اسم الملف، مكان الحفظ، التحقق من التحديثات، تواصل
+        Section(
+            c, ui,
+            footer = if (settings.useCustomFolder) {
+                if (folderLabel != null) "المجلد الحالي: $folderLabel" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
+            } else null
+        ) {
             IosMenuRow(
                 ui = ui,
                 title = "اسم الملف",
@@ -1506,26 +1524,8 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     }
                 )
             }
-        }
 
-        val folderName = remember(settings.folderPath, settings.folderUri) {
-            when {
-                settings.folderPath.isNotBlank() -> File(settings.folderPath).name
-                settings.folderUri.isBlank() -> null
-                else -> runCatching {
-                    DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
-                }.getOrNull()
-            }
-        }
-        val folderLabel = remember(settings.folderPath, folderName) {
-            if (settings.folderPath.isNotBlank()) storageRelativeLabel(File(settings.folderPath)) else folderName
-        }
-        Section(
-            c, ui,
-            footer = if (settings.useCustomFolder) {
-                if (folderLabel != null) "المجلد الحالي: $folderLabel" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
-            } else null
-        ) {
+            IosDivider(ui)
             IosMenuRow(
                 ui = ui,
                 title = "مكان الحفظ",
@@ -1564,26 +1564,25 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     }
                 }
             }
-        }
 
-        // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
-        Section(c, ui) {
-            IosRow(
-                ui, "تواصل",
-                icon = R.drawable.ic_tab_contact,
-                iconBg = IosColors.Telegram,
-                onClick = { contact?.open() }
-            ) {
-                IosChevron(ui)
-            }
-        }
-        // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
-        Section(c, ui) {
+            // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
+            IosDivider(ui)
             IosRow(
                 ui, "التحقق من وجود تحديثات",
                 icon = R.drawable.ic_row_app,
                 iconBg = IosColors.Green,
                 onClick = { /* TODO: فارغ مؤقتاً */ }
+            ) {
+                IosChevron(ui)
+            }
+
+            // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
+            IosDivider(ui)
+            IosRow(
+                ui, "تواصل",
+                icon = R.drawable.ic_tab_contact,
+                iconBg = IosColors.Telegram,
+                onClick = { contact?.open() }
             ) {
                 IosChevron(ui)
             }
