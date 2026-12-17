@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 val AccentColors: List<Color> = listOf(
     Color(0xFF2D6BFF), Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFEF4444),
@@ -79,6 +80,17 @@ class SettingsStore(context: Context) {
         // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
         // عشان ما يختفي التطبيق من الشاشة الرئيسية.
         if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
+        // لو اللون المستخدم جاهز (مو مخصص)، نسب اللون المخصص تتطابق معه
+        if (!customAccent) syncCustomFromPreset(accentIndex)
+    }
+
+    /** يحط نسب (الدرجة/التشبّع/السطوع) حق اللون المخصص مساوية للون جاهز، بدون ما يفعّل اللون المخصص */
+    private fun syncCustomFromPreset(index: Int) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(AccentColors[index].toArgb(), hsv)
+        accentHue = hsv[0].coerceIn(0f, 359.9f)
+        accentSat = hsv[1].coerceIn(0f, 1f)
+        accentVal = hsv[2].coerceIn(0f, 1f)
     }
     var refraction by mutableFloatStateOf(prefs.getFloat("glass_refraction", 0.5f))
         private set
@@ -142,7 +154,15 @@ class SettingsStore(context: Context) {
     fun updateAccent(value: Int) {
         accentIndex = value
         customAccent = false
-        prefs.edit().putInt("accent_index", value).putBoolean("accent_custom", false).apply()
+        // اللون المخصص ياخذ نفس اللون اللي اخترته (النسب تتغير وتصير مثله)
+        syncCustomFromPreset(value)
+        prefs.edit()
+            .putInt("accent_index", value)
+            .putBoolean("accent_custom", false)
+            .putFloat("accent_h", accentHue)
+            .putFloat("accent_s", accentSat)
+            .putFloat("accent_v", accentVal)
+            .apply()
     }
 
     fun updateCustomAccent(h: Float = accentHue, s: Float = accentSat, v: Float = accentVal) {

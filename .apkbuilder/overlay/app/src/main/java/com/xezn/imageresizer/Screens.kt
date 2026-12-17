@@ -29,6 +29,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,6 +76,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1368,7 +1370,7 @@ private fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
 
 /** محتوى قائمة "أيقونة التطبيق": الأيقونات الخمس بصف واحد. الاختيار يغيّر الأيقونة ويسكّر القائمة. */
 @Composable
-private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsStore, onPicked: () -> Unit) {
+private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, selectedIndex: Int, onSelect: (Int) -> Unit, onPicked: () -> Unit) {
     Row(
         Modifier
             .fillMaxSize()
@@ -1377,7 +1379,7 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconBackgrounds.indices.forEach { i ->
-            val selected = settings.iconIndex == i
+            val selected = selectedIndex == i
             Box(
                 Modifier
                     .size(50.dp)
@@ -1388,8 +1390,8 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
                         RoundedCornerShape(15.dp)
                     )
                     .clickable {
-                        settings.updateIcon(i)
-                        toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
+                        // الاختيار مؤقت: الأيقونة ما تتغير فعلياً إلا لما تضغط "تم"
+                        onSelect(i)
                         onPicked()
                     }
             ) {
@@ -1437,7 +1439,18 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     ScreenColumn(revealBase) { c ->
         SettingsHeader(ui, ctx, settings, Modifier.rise(c))
         ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
-        Box(Modifier.fillMaxWidth().rise(c)) { FormatTiles(ui, settings) }
+        Column(
+            Modifier.fillMaxWidth().rise(c),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "صيغة حفظ الصورة بعد تعديلها",
+                color = ui.subText,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            FormatTiles(ui, settings)
+        }
 
         Section(c, ui) {
             IosMenuRow(
@@ -1621,16 +1634,30 @@ private fun FormatTiles(ui: UiCtx, settings: SettingsStore) {
     }
 }
 
+/** حركة فتح واجهة الثيم: بداية ناعمة وتباطؤ بالنهاية (مو متسارعة من أول لحظة عشان الحركة تبين) */
+private val ThemeOpenEasing = CubicBezierEasing(0.33f, 0f, 0.15f, 1f)
+private val ThemeCloseEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
 /** الواجهة تنفتح بدائرة تكبر من الزر، وبعدها البطاقات تطلع وحدة وحدة */
 @Composable
 fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsStore) {
     LaunchedEffect(state.visible) {
-        state.progress.animateTo(if (state.visible) 1f else 0f, tween(620, easing = POWER4_OUT))
-        if (!state.visible) state.mounted = false
+        if (state.visible) {
+            // أول تركيب للواجهة ثقيل (سلايدرات وقوائم وزجاج). لو بدأنا الانيميشن معه، الإطار الثقيل ياكل
+            // أغلب الحركة وتبين كأنها انفتحت فجأة. فننتظر كم إطار لين تستقر، وبعدين نشغّل الدائرة.
+            repeat(3) { withFrameNanos { } }
+            state.progress.animateTo(1f, tween(800, easing = ThemeOpenEasing))
+        } else {
+            state.progress.animateTo(0f, tween(520, easing = ThemeCloseEasing))
+            state.mounted = false
+        }
     }
     if (!state.mounted) return
     val ctx = LocalContext.current
     val themeReveal = LocalThemeReveal.current
+    // الأيقونة المختارة لكن لسا ما انطبقت: تنطبق فقط لما يضغط المستخدم "تم"
+    var pendingIcon by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(state.visible) { if (state.visible) pendingIcon = null }
     androidx.activity.compose.BackHandler(state.visible) { state.close() }
     // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
@@ -1656,13 +1683,31 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { rootOrigin = it.positionInWindow() }
+            .graphicsLayer {
+                // الواجهة تكبر شوي مع الدائرة (من نقطة اللمسة) عشان تبين الحركة
+                val p = state.progress.value
+                val o = state.origin - rootOrigin
+                val sc = 0.94f + 0.06f * p
+                scaleX = sc
+                scaleY = sc
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                    (o.x / size.width).coerceIn(0f, 1f), (o.y / size.height).coerceIn(0f, 1f)
+                )
+            }
             .drawWithContent {
                 val p = state.progress.value
                 if (p >= 1f) {
                     drawContent()
                 } else {
                     val o = state.origin - rootOrigin
-                    val r = kotlin.math.hypot(size.width, size.height) * p
+                    // نصف القطر يوصل أبعد زاوية بالضبط عند p = 1، فالدائرة تكبر بشكل ظاهر طول المدة
+                    val far = maxOf(
+                        kotlin.math.hypot(o.x, o.y),
+                        kotlin.math.hypot(size.width - o.x, o.y),
+                        kotlin.math.hypot(o.x, size.height - o.y),
+                        kotlin.math.hypot(size.width - o.x, size.height - o.y)
+                    )
+                    val r = far * p
                     val path = androidx.compose.ui.graphics.Path().apply {
                         addOval(androidx.compose.ui.geometry.Rect(o, r))
                     }
@@ -1673,7 +1718,8 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
             .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
             .clickable(remember { MutableInteractionSource() }, indication = null) {}
     ) {
-        ScreenColumn(0) { c ->
+        // البطاقات تبدأ تطلع بعد ما الدائرة تبدأ تنفتح (مو قبلها)
+        ScreenColumn(240) { c ->
             Row(Modifier.fillMaxWidth().rise(c), verticalAlignment = Alignment.CenterVertically) {
                 Text("ثيم التطبيق", color = ui.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
@@ -1682,7 +1728,17 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(ui.accent)
-                        .clickable { state.close() }
+                        .clickable {
+                            // "تم": هنا بس تنطبق أيقونة التطبيق الجديدة (لو تغيّرت)
+                            pendingIcon?.let { i ->
+                                if (i != settings.iconIndex) {
+                                    settings.updateIcon(i)
+                                    toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
+                                }
+                            }
+                            pendingIcon = null
+                            state.close()
+                        }
                         .padding(horizontal = 22.dp, vertical = 10.dp)
                 )
             }
@@ -1775,14 +1831,21 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                 iconBg = IosColors.Pink,
                 anchor = {
                     AppIconThumb(
-                        ctx, settings.iconIndex,
+                        ctx, pendingIcon ?: settings.iconIndex,
                         Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                     )
                 },
-                panel = { close -> AppIconGridMenuContent(ui, ctx, settings, onPicked = close) }
+                panel = { close ->
+                    AppIconGridMenuContent(
+                        ui, ctx,
+                        selectedIndex = pendingIcon ?: settings.iconIndex,
+                        onSelect = { pendingIcon = it },
+                        onPicked = close
+                    )
+                }
             )
         }
 
