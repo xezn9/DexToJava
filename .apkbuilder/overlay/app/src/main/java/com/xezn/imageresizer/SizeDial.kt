@@ -92,6 +92,9 @@ import androidx.compose.ui.unit.min as dpMin
  */
 
 private const val MIN_TARGET = 5.0 * 1024.0
+
+/** أقصى حجم مطلوب: 10 ميجابايت */
+const val MAX_TARGET_BYTES = 10.0 * 1024.0 * 1024.0
 private const val ARC_START = 135f
 private const val ARC_SWEEP = 270f
 private const val TICKS = 54
@@ -232,7 +235,8 @@ fun SizeDialCard(
     currentBytes: Long?,
     onTextChange: (String) -> Unit,
     onUnitChange: (Int) -> Unit,
-    onBytesChange: (Double) -> Unit
+    onBytesChange: (Double) -> Unit,
+    limitHint: Boolean = false
 ) {
     val accent = ui.accent
     val accentLight = lerp(accent, Color.White, 0.4f)
@@ -269,6 +273,11 @@ fun SizeDialCard(
             val tickOff = ui.text.copy(alpha = 0.16f)
 
             Box(Modifier.size(dial), contentAlignment = Alignment.Center) {
+                val hintAlpha by animateFloatAsState(
+                    targetValue = if (limitHint) 1f else 0f,
+                    animationSpec = tween(260),
+                    label = "limitHint"
+                )
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -425,6 +434,29 @@ fun SizeDialCard(
                     )
                     UnitPill(ui, unit, onUnitChange)
                 }
+
+                // تنبيه الحد الأقصى: يطلع بفراغ أسفل القرص ويختفي لحاله
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 30.dp)
+                        .graphicsLayer {
+                            alpha = hintAlpha
+                            translationY = (1f - hintAlpha) * 8.dp.toPx()
+                        }
+                        .clip(CircleShape)
+                        .background(IosColors.Orange.copy(alpha = 0.2f))
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        "أقصى شيء 10 ميجابايت",
+                        color = IosColors.Orange,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
@@ -460,8 +492,8 @@ fun SizeDialCard(
         // نسب سريعة
         val presets: List<Pair<String, Double>> = if (currentBytes != null && currentBytes > 0) {
             listOf(75, 50, 25, 10).map { p ->
-                "$p%" to max(currentBytes * p / 100.0, MIN_TARGET)
-            }
+                "$p%" to max(currentBytes * p / 100.0, MIN_TARGET).coerceAtMost(MAX_TARGET_BYTES)
+            }.distinctBy { it.second }
         } else {
             listOf(
                 "100 KB" to 100.0 * 1024.0,

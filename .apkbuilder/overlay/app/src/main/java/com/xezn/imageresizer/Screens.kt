@@ -747,10 +747,24 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ratio = if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
     // نهاية المقياس = الحجم الأصلي للصورة (أو 10 MB إذا ما فيه صورة)
-    val refBytes = if (current != null) max(current.sizeBytes.toDouble(), 64.0 * 1024.0) else 10.0 * 1024.0 * 1024.0
+    val refBytes = if (current != null) {
+        max(current.sizeBytes.toDouble(), 64.0 * 1024.0).coerceAtMost(MAX_TARGET_BYTES)
+    } else MAX_TARGET_BYTES
+
+    // تنبيه "أقصى شيء 10 ميجابايت": يطلع لحظات وبعدها يختفي
+    var limitHint by remember { mutableStateOf(false) }
+    var limitTick by remember { mutableStateOf(0) }
+    LaunchedEffect(limitTick) {
+        if (limitTick > 0) {
+            limitHint = true
+            delay(2600)
+            limitHint = false
+        }
+    }
 
     // سحب المقبض أو الضغط على نسبة جاهزة: يختار KB أو MB تلقائياً حسب الحجم
-    fun setBytes(b: Double) {
+    fun setBytes(raw: Double) {
+        val b = if (raw > MAX_TARGET_BYTES) { limitTick++; MAX_TARGET_BYTES } else raw
         val useMb = b >= 1024.0 * 1024.0
         unit = if (useMb) 1 else 0
         sizeText = sizeNumText(b / (if (useMb) 1024.0 * 1024.0 else 1024.0))
@@ -777,9 +791,21 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 unit = unit,
                 refBytes = refBytes,
                 currentBytes = current?.sizeBytes,
-                onTextChange = { v -> sizeText = v.filter { it.isDigit() || it == '.' }.take(8) },
+                onTextChange = { v ->
+                    val f = v.filter { it.isDigit() || it == '.' }.take(8)
+                    val num = f.toDoubleOrNull()
+                    // رقم أكبر من الحد: يتحول تلقائياً لـ 10 ميجابايت ويطلع التنبيه
+                    if (num != null && num * (if (unit == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
+                        unit = 1
+                        sizeText = "10"
+                        limitTick++
+                    } else {
+                        sizeText = f
+                    }
+                },
                 onUnitChange = { unit = it },
-                onBytesChange = { setBytes(it) }
+                onBytesChange = { setBytes(it) },
+                limitHint = limitHint
             )
         }
 
@@ -805,8 +831,8 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
                 if (target < 5 * 1024L) {
                     toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
-                } else if (target > 2000L * 1024L * 1024L) {
-                    toast(ctx, "الحجم كبير جداً (الحد الأقصى 2000 MB)")
+                } else if (target > 10L * 1024L * 1024L) {
+                    toast(ctx, "أقصى شيء 10 ميجابايت")
                 } else {
                     val prefs = settings.exportPrefs()
                     scope.launch {

@@ -13,10 +13,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -46,7 +59,7 @@ import kotlinx.coroutines.delay
  */
 object BarShrink {
     /** حجم الشريط وهو مصغّر (1 = الحجم الطبيعي) */
-    const val Scale = 0.86f
+    const val Scale = 0.90f
 
     /** نفس الزنبرك للشريط الحقيقي وللعرض التوضيحي */
     fun spec(): AnimationSpec<Float> = spring(dampingRatio = 0.72f, stiffness = 420f)
@@ -124,7 +137,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(176.dp)
+                .height(212.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(if (ui.dark) Color(0xFF0B0B0D) else Color(0xFFE9E9EE))
         ) {
@@ -134,7 +147,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
                     .fillMaxWidth()
                     .wrapContentHeight(Alignment.Top, unbounded = true)
                     .padding(horizontal = 14.dp, vertical = 14.dp)
-                    .graphicsLayer { translationY = -scroll.value * 78.dp.toPx() },
+                    .graphicsLayer { translationY = -scroll.value * 96.dp.toPx() },
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 repeat(8) { i ->
@@ -169,32 +182,51 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
                 }
             }
 
-            // الشريط السفلي المصغّر (نفس الحركة الحقيقية)
-            Row(
+            // الشريط السفلي الحقيقي (نفس مكوّن Glasmio المستخدم بالتطبيق) ويصغر بنفس الحركة
+            val tabs = remember {
+                listOf(
+                    GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
+                    GlasmioTabItem(1, "الحجم", SfSymbol.Document),
+                    GlasmioTabItem(2, "الصيغة", SfSymbol.DocRichtext),
+                    GlasmioTabItem(3, "الإعدادات", SfSymbol.SliderHorizontal3)
+                )
+            }
+            val compactProgress = remember { mutableStateOf(0f) }
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .fillMaxWidth()
-                    .height(42.dp)
                     .graphicsLayer {
                         scaleX = barScale
                         scaleY = barScale
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    .clip(CircleShape)
-                    .background(if (ui.dark) Color(0xFF2A2A2F) else Color.White)
-                    .border(1.dp, ui.text.copy(alpha = 0.1f), CircleShape),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                repeat(4) { i ->
-                    Box(
-                        Modifier
-                            .size(if (i == 1) 22.dp else 18.dp)
-                            .clip(CircleShape)
-                            .background(if (i == 1) ui.accent else ui.text.copy(alpha = 0.3f))
-                    )
+                CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+                    GlasmioTheme(
+                        isDark = ui.dark,
+                        colorScheme = remember(ui.dark, ui.accent) { glasmioColorScheme(ui.dark, ui.accent) }
+                    ) {
+                        GlasmioBackdropProvider(ui.glassBg) {
+                            GlasmioNavigationBar(
+                                items = tabs,
+                                selectedKey = 3,
+                                onSelected = {},
+                                onExpand = {},
+                                compactProgress = compactProgress,
+                                compactSize = CompactBottomControlSize,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
+                // طبقة شفافة فوق الشريط: المعاينة للعرض بس، ما تنضغط، والتمرير يمر عادي
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
+                )
             }
         }
     }
