@@ -222,6 +222,11 @@ fun App(settings: SettingsStore) {
                 // تغبيش تدريجي بأعلى الشاشة (المحتوى يمر تحت شريط الحالة)
                 TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
 
+                // قطرة الكاميرا بالإعدادات (فوق التغبيش)
+                if (tab == 3 && themeStudio.progress.value == 0f) {
+                    CameraDropOverlay(accent, settings.iconIndex)
+                }
+
                 val barDark = dark
                 // الشريط السفلي من مكتبة Glasmio (الثيم هنا يخص الشريط فقط، وباقي التطبيق ما يتأثر)
                 CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {

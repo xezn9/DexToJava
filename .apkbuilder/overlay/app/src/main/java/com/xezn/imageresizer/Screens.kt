@@ -1,6 +1,7 @@
 package com.xezn.imageresizer
 
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -1355,7 +1356,7 @@ private fun GlassSliderRow(
 
 /** معاينة أيقونة التطبيق: الصورة المنزّلة من GitHub إذا جهزت، وإلا النسخة الصغيرة المدمجة. */
 @Composable
-private fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
+internal fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
     val remote by produceState<ImageBitmap?>(null, IconArt.ready, i) {
         value = if (IconArt.ready) {
             withContext(Dispatchers.IO) { IconArt.load(ctx, i) }?.asImageBitmap()
@@ -1437,7 +1438,25 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
-    ScreenColumn(revealBase) { c ->
+    val scroll = rememberScrollState()
+    DisposableEffect(scroll) {
+        CameraDrop.scroll = scroll
+        onDispose {
+            if (CameraDrop.scroll === scroll) {
+                CameraDrop.scroll = null
+                CameraDrop.rest = Offset.Unspecified
+            }
+        }
+    }
+    // إذا رفع إصبعه بنص الحركة تكمل لوحدها (مثل تيليجرام)
+    LaunchedEffect(scroll.isScrollInProgress) {
+        val p = CameraDrop.progress()
+        if (!scroll.isScrollInProgress && p > 0f && p < 1f) {
+            scroll.animateScrollTo(if (p > 0.5f) CameraDrop.distance.toInt() else 0)
+        }
+    }
+
+    ScreenColumn(revealBase, scroll) { c ->
         SettingsHeader(ui, ctx, settings, Modifier.rise(c))
         ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
         Column(
@@ -1554,6 +1573,8 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 IosChevron(ui)
             }
         }
+        // مساحة إضافية حتى يكفي السحب لإكمال الاندماج
+        Spacer(Modifier.height(60.dp))
     }
 }
 
@@ -1566,7 +1587,20 @@ private fun onColor(c: Color): Color =
 @Composable
 private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppIconThumb(ctx, settings.iconIndex, Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)))
+        AppIconThumb(
+            ctx, settings.iconIndex,
+            Modifier
+                .size(84.dp)
+                .onGloballyPositioned {
+                    val top = it.positionInWindow()
+                    CameraDrop.rest = Offset(
+                        top.x + it.size.width / 2f,
+                        top.y + it.size.height / 2f + (CameraDrop.scroll?.value ?: 0)
+                    )
+                }
+                .graphicsLayer { alpha = if (CameraDrop.progress() > 0f) 0f else 1f }
+                .clip(RoundedCornerShape(24.dp))
+        )
         Spacer(Modifier.height(10.dp))
         Text("الإعدادات", color = ui.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
