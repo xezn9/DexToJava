@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -82,15 +87,21 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     val y = (rest.y - scrolled).coerceAtLeast(camY)
     val corner = side * mix(24f / 84f, 0.5f, smooth(0f, 0.4f, p))
 
+    // مقدار الالتصاق (0 منفصلين .. 1 ذابت) حسب المسافة بين حافة الأيقونة وحافة القطرة
+    val gap = (y - camY) - camR - side / 2f
+    val m = 1f - smooth(with(density) { -14.dp.toPx() }, with(density) { 18.dp.toPx() }, gap)
+
     val iconColor = IconBackgrounds[iconIndex]
     val blended = lerp(accent, iconColor, 0.5f)
-    val t = smooth(0.3f, 0.75f, p)
+    val t = smooth(0f, 0.8f, m)
     val blobColor = lerp(iconColor, blended, t)
     val dropColor = lerp(accent, blended, t)
     val appear = smooth(0.03f, 0.35f, p)
+    // تتمطط باتجاه القطرة أثناء الالتصاق حتى ما تبقى دائرة
+    val stretch = 4f * m * (1f - m) * 0.35f
 
     val goo = remember(density) {
-        val r = with(density) { 9.dp.toPx() }
+        val r = with(density) { 11.dp.toPx() }
         // ضباب ثم عتبة على الشفافية = اندماج لزج
         val threshold = android.graphics.ColorMatrix(
             floatArrayOf(
@@ -109,14 +120,16 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     Box(Modifier.fillMaxWidth().height(320.dp)) {
         Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo }) {
             drawCircle(dropColor, camR * mix(0.3f, 1f, appear), Offset(camX, camY), alpha = if (appear > 0f) 1f else 0f)
+            val w = side * (1f - stretch * 0.25f)
+            val h = side * (1f + stretch * 0.5f)
             drawRoundRect(
                 blobColor,
-                topLeft = Offset(x - side / 2f, y - side / 2f),
-                size = Size(side, side),
-                cornerRadius = CornerRadius(corner)
+                topLeft = Offset(x - w / 2f, y + side / 2f - h),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(minOf(corner, w / 2f))
             )
         }
-        val imageAlpha = 1f - smooth(0.35f, 0.75f, p)
+        val imageAlpha = 1f - smooth(0.4f, 1f, m)
         if (imageAlpha > 0f) {
             // الإحداثيات مطلقة (من يسار الشاشة) حتى مع اتجاه RTL
             Box(Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft)) {
@@ -130,7 +143,22 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
                             translationY = y - side / 2f
                             clip = true
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+                            compositingStrategy = CompositingStrategy.Offscreen
                         }
+                        // حافة ناعمة تتآكل تدريجياً، فيبقى الشكل الخارجي هو القطرة اللزجة فقط
+                        .drawWithContent {
+                            drawContent()
+                            if (m > 0f) drawRect(
+                                Brush.radialGradient(
+                                    0f to Color.Black,
+                                    (1f - m * 0.9f).coerceIn(0.05f, 0.99f) to Color.Black,
+                                    1f to Color.Transparent,
+                                    radius = size.width / 2f * (1f + (1f - m) * 0.42f)
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        .blur((m * 8f).dp)
                 )
             }
         }

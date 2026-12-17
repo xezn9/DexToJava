@@ -1,6 +1,9 @@
 package com.xezn.imageresizer
 
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.CompositionLocalProvider
@@ -150,6 +153,11 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
     }
 }
 
+/** الصفحة توقف بالضبط وين ما ينرفع الإصبع */
+private object NoFling : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = 0f
+}
+
 /**
  * الصفحة تتمدد على كامل الشاشة: الـ padding حق شريط الحالة وشريط التنقل "داخل" الـ scroll،
  * فالمحتوى يمر تحت الشريطين بدل ما ينقص عند حافتهم.
@@ -158,6 +166,7 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
 private fun ScreenColumn(
     revealBase: Int,
     scrollState: ScrollState = rememberScrollState(),
+    fling: FlingBehavior? = null,
     content: @Composable ColumnScope.(Cascade) -> Unit
 ) {
     val cascade = remember { Cascade(revealBase) }
@@ -165,7 +174,7 @@ private fun ScreenColumn(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, flingBehavior = fling ?: ScrollableDefaults.flingBehavior())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 130.dp),
@@ -1448,15 +1457,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
     }
-    // إذا رفع إصبعه بنص الحركة تكمل لوحدها (مثل تيليجرام)
-    LaunchedEffect(scroll.isScrollInProgress) {
-        val p = CameraDrop.progress()
-        if (!scroll.isScrollInProgress && p > 0f && p < 1f) {
-            scroll.animateScrollTo(if (p > 0.5f) CameraDrop.distance.toInt() else 0)
-        }
-    }
-
-    ScreenColumn(revealBase, scroll) { c ->
+    ScreenColumn(revealBase, scroll, NoFling) { c ->
         SettingsHeader(ui, ctx, settings, Modifier.rise(c))
         ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
         Column(
