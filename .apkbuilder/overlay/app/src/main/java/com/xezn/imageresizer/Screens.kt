@@ -1,5 +1,7 @@
 package com.xezn.imageresizer
 
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
@@ -1404,27 +1406,8 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
 fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
-    val themeReveal = LocalThemeReveal.current
+    val studio = LocalThemeStudio.current
     val contact = LocalContact.current
-    // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
-    // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
-    var pendingDark by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(settings.darkMode) { pendingDark = null }
-    // ننتظر لين تخلص حركة الزر، وبعدها نشغّل انيميشن تبديل الثيم
-    LaunchedEffect(pendingDark) {
-        val v = pendingDark ?: return@LaunchedEffect
-        delay(380)
-        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
-        if (v == settings.darkMode) {
-            pendingDark = null
-        } else {
-            themeReveal?.start(window, v) {
-                settings.updateDarkMode(v)
-                pendingDark = null
-            }
-        }
-    }
-
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -1452,19 +1435,11 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     }
 
     ScreenColumn(revealBase) { c ->
-        Title(ui, "الإعدادات", "خصّص التطبيق كما تريد", Modifier.rise(c))
+        SettingsHeader(ui, ctx, settings, Modifier.rise(c))
+        ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
+        Box(Modifier.fillMaxWidth().rise(c)) { FormatTiles(ui, settings) }
 
         Section(c, ui) {
-            IosMenuRow(
-                ui = ui,
-                title = "صيغة الصورة",
-                options = listOf("PNG", "JPG"),
-                selected = if (settings.format == "PNG") 0 else 1,
-                onSelect = { settings.updateFormat(if (it == 0) "PNG" else "JPG") },
-                icon = R.drawable.ic_row_photo,
-                iconBg = IosColors.Indigo
-            )
-            IosDivider(ui)
             IosMenuRow(
                 ui = ui,
                 title = "اسم الملف",
@@ -1554,6 +1529,163 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
+        // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
+        Section(c, ui) {
+            IosRow(
+                ui, "تواصل",
+                icon = R.drawable.ic_tab_contact,
+                iconBg = IosColors.Telegram,
+                onClick = { contact?.open() }
+            ) {
+                IosChevron(ui)
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  تصميم الإعدادات + واجهة "ثيم التطبيق"                              */
+/* ------------------------------------------------------------------ */
+private fun onColor(c: Color): Color =
+    if (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue > 0.65f) Color(0xFF101828) else Color.White
+
+@Composable
+private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        AppIconThumb(ctx, settings.iconIndex, Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)))
+        Spacer(Modifier.height(10.dp))
+        Text("الإعدادات", color = ui.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
+    }
+}
+
+/** زر "ثيم التطبيق": بطاقة كبيرة بلون التطبيق، والواجهة تنفتح من مكان اللمسة */
+@Composable
+private fun ThemeHero(ui: UiCtx, settings: SettingsStore, modifier: Modifier, onOpen: (Offset) -> Unit) {
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val on = onColor(ui.accent)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { center = it.boundsInWindow().center }
+            .clip(RoundedCornerShape(32.dp))
+            .background(Brush.linearGradient(listOf(ui.accent, lerp(ui.accent, Color.Black, 0.55f))))
+            .drawWithContent {
+                val p = Offset(size.width * 0.08f, size.height * 0.2f)
+                for (k in 1..4) drawCircle(
+                    on.copy(alpha = 0.16f), k * 26.dp.toPx(), p,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())
+                )
+                drawContent()
+            }
+            .clickable { onOpen(center) }
+            .padding(22.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ثيم التطبيق", color = on, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("الألوان، الأيقونة، الخلفية والزجاج", color = on.copy(alpha = 0.85f), fontSize = 14.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                (if (settings.darkMode) "داكن" else "فاتح") + "، خلفية " +
+                    (if (settings.dotsBackground) "منقطة" else "سادة"),
+                color = on,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(on.copy(alpha = 0.18f))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormatTiles(ui: UiCtx, settings: SettingsStore) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf("PNG" to "جودة كاملة", "JPG" to "حجم أصغر").forEach { (key, hint) ->
+            val sel = (settings.format == "PNG") == (key == "PNG")
+            val bg by animateColorAsState(if (sel) ui.accent else ui.fieldBg, label = "tile")
+            val fg = if (sel) onColor(ui.accent) else ui.text
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(bg)
+                    .clickable { settings.updateFormat(key) }
+                    .padding(18.dp)
+            ) {
+                Text(key, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(hint, color = fg.copy(alpha = 0.75f), fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** الواجهة تنفتح بدائرة تكبر من الزر، وبعدها البطاقات تطلع وحدة وحدة */
+@Composable
+fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsStore) {
+    LaunchedEffect(state.visible) {
+        state.progress.animateTo(if (state.visible) 1f else 0f, tween(620, easing = POWER4_OUT))
+        if (!state.visible) state.mounted = false
+    }
+    if (!state.mounted) return
+    val ctx = LocalContext.current
+    val themeReveal = LocalThemeReveal.current
+    androidx.activity.compose.BackHandler(state.visible) { state.close() }
+    // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
+    // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
+    var pendingDark by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(settings.darkMode) { pendingDark = null }
+    // ننتظر لين تخلص حركة الزر، وبعدها نشغّل انيميشن تبديل الثيم
+    LaunchedEffect(pendingDark) {
+        val v = pendingDark ?: return@LaunchedEffect
+        delay(380)
+        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
+        if (v == settings.darkMode) {
+            pendingDark = null
+        } else {
+            themeReveal?.start(window, v) {
+                settings.updateDarkMode(v)
+                pendingDark = null
+            }
+        }
+    }
+
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootOrigin = it.positionInWindow() }
+            .drawWithContent {
+                val p = state.progress.value
+                if (p >= 1f) {
+                    drawContent()
+                } else {
+                    val o = state.origin - rootOrigin
+                    val r = kotlin.math.hypot(size.width, size.height) * p
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        addOval(androidx.compose.ui.geometry.Rect(o, r))
+                    }
+                    clipPath(path) { this@drawWithContent.drawContent() }
+                }
+            }
+            .background(if (ui.dark) Color.Black else Color(0xFFF4F4F7))
+            .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+    ) {
+        ScreenColumn(0) { c ->
+            Row(Modifier.fillMaxWidth().rise(c), verticalAlignment = Alignment.CenterVertically) {
+                Text("ثيم التطبيق", color = ui.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "تم", color = onColor(ui.accent), fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ui.accent)
+                        .clickable { state.close() }
+                        .padding(horizontal = 22.dp, vertical = 10.dp)
+                )
+            }
         Section(c, ui, footer = "شغّلها للخلفية المنقطة، وطفّها للخلفية السوداء السادة.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 GlasmioControls(ui) {
@@ -1683,16 +1815,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             )
         }
 
-        // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
-        Section(c, ui) {
-            IosRow(
-                ui, "تواصل",
-                icon = R.drawable.ic_tab_contact,
-                iconBg = IosColors.Telegram,
-                onClick = { contact?.open() }
-            ) {
-                IosChevron(ui)
-            }
         }
     }
 }

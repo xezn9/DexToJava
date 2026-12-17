@@ -92,6 +92,7 @@ fun App(settings: SettingsStore) {
     val fileBrowser = remember { FileBrowserState() }
     val contact = remember { ContactState() }
     val themeReveal = remember { ThemeRevealState() }
+    val themeStudio = remember { ThemeStudioState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
@@ -116,6 +117,7 @@ fun App(settings: SettingsStore) {
             LocalFileBrowser provides fileBrowser,
             LocalContact provides contact,
             LocalThemeReveal provides themeReveal,
+            LocalThemeStudio provides themeStudio,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -212,6 +214,9 @@ fun App(settings: SettingsStore) {
                             else -> SettingsScreen(uiForContent, settings, revealBase)
                         }
                     }
+
+                    // واجهة "ثيم التطبيق" فوق الصفحات
+                    ThemeStudioOverlay(themeStudio, uiForContent, settings)
                 }
 
                 // تغبيش تدريجي بأعلى الشاشة (المحتوى يمر تحت شريط الحالة)
@@ -242,6 +247,8 @@ fun App(settings: SettingsStore) {
                                         val sc = barScale.value
                                         scaleX = sc
                                         scaleY = sc
+                                        // الشريط ينزل ويختفي لما تنفتح واجهة الثيم
+                                        translationY = themeStudio.progress.value * size.height * 2f
                                         transformOrigin = TransformOrigin(0.5f, 1f)
                                     }
                             )
