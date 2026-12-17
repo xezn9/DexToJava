@@ -174,6 +174,10 @@ private val ToEdit = DcSegment(
     dk(0,0, 81,0, 101,8, 118,0)
 )
 
+// ───────────── سرعة التحول ─────────────
+// 1.0 = السرعة الأصلية ، 1.6 = أبطأ بـ 60% ، 2.0 = ضعف المدة. عدّل الرقم هذا بس.
+private const val MORPH_SLOW = 1.6f
+
 // ───────────── المشغّل ─────────────
 private class DcPlayer(start: DcSegment) {
     private var segment by mutableStateOf(start)
@@ -197,7 +201,10 @@ private class DcPlayer(start: DcSegment) {
         from = values()
         time.snapTo(0f)
         segment = next
-        time.animateTo(next.duration.toFloat(), tween(next.duration, easing = LinearEasing))
+        // التحول (× ⇄ تم) يتبطّأ بمعامل MORPH_SLOW، أما حركة اللمس تبقى بسرعتها الأصلية
+        val slow = if (next === ToCheck || next === ToEdit) MORPH_SLOW else 1f
+        val wallMs = (next.duration * slow).toInt()
+        time.animateTo(next.duration.toFloat(), tween(wallMs, easing = LinearEasing))
     }
 }
 
