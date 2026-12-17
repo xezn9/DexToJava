@@ -102,7 +102,7 @@ fun App(settings: SettingsStore) {
     val glasmioBg = rememberGlasmioLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
-    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible || !settings.dotsBackground })
+    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible || !settings.dotsBackground || themeStudio.progress.value >= 1f })
 
     val colorScheme = if (dark) {
         darkColorScheme(primary = accent)

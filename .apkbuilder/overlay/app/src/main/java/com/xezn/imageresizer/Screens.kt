@@ -117,6 +117,9 @@ import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
 import com.xezn.imageresizer.anim.blurEffect
 import com.xezn.imageresizer.anim.seg
+import com.xezn.imageresizer.liquid.LiveBackgroundLayer
+import com.xezn.imageresizer.liquid.liveBackgroundTouch
+import com.xezn.imageresizer.liquid.rememberLiveBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1574,6 +1577,17 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 IosChevron(ui)
             }
         }
+        // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
+        Section(c, ui) {
+            IosRow(
+                ui, "التحقق من وجود تحديثات",
+                icon = R.drawable.ic_row_app,
+                iconBg = IosColors.Green,
+                onClick = { /* TODO: فارغ مؤقتاً */ }
+            ) {
+                IosChevron(ui)
+            }
+        }
         // مساحة إضافية حتى يكفي السحب لإكمال الاندماج
         Spacer(Modifier.height(60.dp))
     }
@@ -1725,6 +1739,11 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
     LaunchedEffect(state.visible) { if (state.visible) baseline = snapshot() }
     val dirty by remember { derivedStateOf { snapshot() != baseline } }
 
+    // نسخة مستقلة من الخلفية المنقطة لواجهة الثيم (الـ Drawable يقبل callback واحد فقط، فما نشاركه مع الخلفية الرئيسية)
+    val studioBg = rememberLiveBackground(
+        ui.dark, ui.accent,
+        paused = { !settings.dotsBackground || !state.visible || themeReveal?.overlayVisible == true }
+    )
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     Box(
         Modifier
@@ -1762,9 +1781,18 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                 }
             }
             .background(if (ui.dark) Color.Black else Color(0xFFF4F4F7))
-            .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
             .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .liveBackgroundTouch(studioBg)
     ) {
+        // الخلفية المنقطة (نفس خلفية التطبيق) تحت واجهة الثيم، وبعدها لمسة لون التطبيق من فوق
+        if (settings.dotsBackground) {
+            LiveBackgroundLayer(studioBg, Modifier.fillMaxSize())
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
+        )
         // البطاقات تبدأ تطلع بعد ما الدائرة تبدأ تنفتح (مو قبلها)
         ScreenColumn(240) { c ->
             Row(Modifier.fillMaxWidth().rise(c), verticalAlignment = Alignment.CenterVertically) {
