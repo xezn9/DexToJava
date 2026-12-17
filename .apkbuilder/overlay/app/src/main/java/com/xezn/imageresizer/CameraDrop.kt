@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -117,7 +120,8 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
         ).asComposeRenderEffect()
     }
 
-    Box(Modifier.fillMaxWidth().height(320.dp)) {
+    // طبقة وحدة: الصورة تنرسم SrcAtop فما يطلع منها أي طرف خارج شكل القطرة
+    Box(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo }) {
             drawCircle(dropColor, camR * mix(0.3f, 1f, appear), Offset(camX, camY), alpha = if (appear > 0f) 1f else 0f)
             val w = side * (1f - stretch * 0.25f)
@@ -132,7 +136,19 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
         val imageAlpha = 1f - smooth(0.4f, 1f, m)
         if (imageAlpha > 0f) {
             // الإحداثيات مطلقة (من يسار الشاشة) حتى مع اتجاه RTL
-            Box(Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft)) {
+            Box(
+                Modifier.fillMaxWidth().height(320.dp).drawWithContent {
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(
+                            Rect(Offset.Zero, size),
+                            Paint().apply { blendMode = BlendMode.SrcAtop }
+                        )
+                        drawContent()
+                        canvas.restore()
+                    }
+                },
+                contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft
+            ) {
                 AppIconThumb(
                     ctx, iconIndex,
                     Modifier
