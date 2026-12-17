@@ -192,10 +192,11 @@ private fun DimStageContent(
     stageH: Float
 ) {
     // هوامش لخطوط القياس: يسار (الطول)، تحت (العرض)
-    val mL = 72f
-    val mR = 22f
-    val mT = 40f
-    val mB = 64f
+    val mL = 80f
+    val mR = 24f
+    val mT = 44f
+    val mB = 84f
+    val pad = 7f // الإطار والنقاط تطلع شوي برا حافة الصورة
     val aw = stageW - mL - mR
     val ah = stageH - mT - mB
 
@@ -203,79 +204,91 @@ private fun DimStageContent(
     val oh = image.origH.toFloat()
     val nw = if (w > 0) w.toFloat() else ow
     val nh = if (h > 0) h.toFloat() else oh
-    // أكبر قياس (الأصلي أو الجديد) يملأ المنصّة، فيبين الفرق فعلياً
-    val fit = min(aw / max(ow, nw), ah / max(oh, nh))
+    // المقياس ثابت نسبةً للحجم الأصلي (الأصلي ياخذ نص المنصّة تقريباً)، فالصورة تكبر وتصغر فعلاً
+    // مع الأبعاد. بس لو الأبعاد أكبر من 200% يتضغط المقياس عشان ما تطلع الصورة برا المنصّة.
+    val fit = min(aw / max(ow * 2f, nw), ah / max(oh * 2f, nh))
 
     val spec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-    val fw by animateFloatAsState((nw * fit).coerceAtLeast(10f), spec, label = "stageW")
-    val fh by animateFloatAsState((nh * fit).coerceAtLeast(10f), spec, label = "stageH")
+    val fw by animateFloatAsState((nw * fit).coerceAtLeast(8f), spec, label = "stageW")
+    val fh by animateFloatAsState((nh * fit).coerceAtLeast(8f), spec, label = "stageH")
     val gw by animateFloatAsState((ow * fit).coerceAtLeast(6f), spec, label = "ghostW")
     val gh by animateFloatAsState((oh * fit).coerceAtLeast(6f), spec, label = "ghostH")
 
     val cx = mL + aw / 2f
     val cy = mT + ah / 2f
+    // الصورة
     val left = cx - fw / 2f
     val top = cy - fh / 2f
-    val right = left + fw
-    val bottom = top + fh
+    // الإطار (أوسع من الصورة بـ pad)
+    val fl = left - pad
+    val ft = top - pad
+    val fr = left + fw + pad
+    val fb = top + fh + pad
+    val changed = w > 0 && h > 0 && (w != image.origW || h != image.origH)
 
     val bitmap = remember(image) { image.preview.asImageBitmap() }
 
     Box(Modifier.fillMaxSize()) {
-        // مساحة الإطار الجديد: لو أكبر من الصورة تبين المساحة الزايدة بلون خفيف
-        Box(
-            modifier = Modifier
-                .offset(left.dp, top.dp)
-                .size(fw.dp, fh.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(ui.accent.copy(alpha = 0.14f))
-        )
-        // الصورة تبقى بحجمها الأصلي بالنص، والإطار ونقاطه هم اللي يكبرون أو يصغرون حولها
+        // الصورة تتمطط مع الإطار (التصدير يمطّها للأبعاد المطلوبة بالضبط)
         Image(
             bitmap = bitmap,
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
-                .offset((cx - gw / 2f).dp, (cy - gh / 2f).dp)
-                .size(gw.dp, gh.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .offset(left.dp, top.dp)
+                .size(fw.dp, fh.dp)
+                .clip(RoundedCornerShape(8.dp))
         )
 
-        // الإطار الأصلي المتقطع + إطار الصورة + مقابض الزوايا + خطوط القياس
         Canvas(Modifier.fillMaxSize()) {
             val d = density
             fun p(v: Float) = v * d
 
+            // الحجم الأصلي كمرجع (خط متقطع) عشان تشوف الفرق مع الجديد
+            if (changed) {
+                drawRoundRect(
+                    color = ui.text.copy(alpha = 0.55f),
+                    topLeft = Offset(p(cx - gw / 2f), p(cy - gh / 2f)),
+                    size = Size(p(gw), p(gh)),
+                    cornerRadius = CornerRadius(p(8f)),
+                    style = Stroke(
+                        width = p(1.2f),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(p(7f), p(6f)))
+                    )
+                )
+            }
+
+            // إطار الأبعاد الجديدة
             drawRoundRect(
                 color = ui.accent,
-                topLeft = Offset(p(left), p(top)),
-                size = Size(p(fw), p(fh)),
-                cornerRadius = CornerRadius(p(10f)),
+                topLeft = Offset(p(fl), p(ft)),
+                size = Size(p(fr - fl), p(fb - ft)),
+                cornerRadius = CornerRadius(p(12f)),
                 style = Stroke(width = p(1.6f))
             )
 
-            // خطوط التمديد (خفيفة) من الزوايا لخط القياس
-            val dimY = bottom + 26f
-            val dimX = left - 34f
+            // خطوط التمديد (خفيفة) من زوايا الإطار لخط القياس
+            val dimY = fb + 26f
+            val dimX = fl - 30f
             val ext = ui.text.copy(alpha = 0.22f)
-            drawLine(ext, Offset(p(left), p(bottom)), Offset(p(left), p(dimY + 6f)), p(1f))
-            drawLine(ext, Offset(p(right), p(bottom)), Offset(p(right), p(dimY + 6f)), p(1f))
-            drawLine(ext, Offset(p(left), p(top)), Offset(p(dimX - 6f), p(top)), p(1f))
-            drawLine(ext, Offset(p(left), p(bottom)), Offset(p(dimX - 6f), p(bottom)), p(1f))
+            drawLine(ext, Offset(p(fl), p(fb)), Offset(p(fl), p(dimY + 6f)), p(1f))
+            drawLine(ext, Offset(p(fr), p(fb)), Offset(p(fr), p(dimY + 6f)), p(1f))
+            drawLine(ext, Offset(p(fl), p(ft)), Offset(p(dimX - 6f), p(ft)), p(1f))
+            drawLine(ext, Offset(p(fl), p(fb)), Offset(p(dimX - 6f), p(fb)), p(1f))
 
             // خط قياس العرض (تحت)
-            drawLine(WidthColor, Offset(p(left), p(dimY)), Offset(p(right), p(dimY)), p(1.8f))
-            drawLine(WidthColor, Offset(p(left), p(dimY - 6f)), Offset(p(left), p(dimY + 6f)), p(1.8f))
-            drawLine(WidthColor, Offset(p(right), p(dimY - 6f)), Offset(p(right), p(dimY + 6f)), p(1.8f))
+            drawLine(WidthColor, Offset(p(fl), p(dimY)), Offset(p(fr), p(dimY)), p(1.8f))
+            drawLine(WidthColor, Offset(p(fl), p(dimY - 6f)), Offset(p(fl), p(dimY + 6f)), p(1.8f))
+            drawLine(WidthColor, Offset(p(fr), p(dimY - 6f)), Offset(p(fr), p(dimY + 6f)), p(1.8f))
             // خط قياس الطول (جنب)
-            drawLine(HeightColor, Offset(p(dimX), p(top)), Offset(p(dimX), p(bottom)), p(1.8f))
-            drawLine(HeightColor, Offset(p(dimX - 6f), p(top)), Offset(p(dimX + 6f), p(top)), p(1.8f))
-            drawLine(HeightColor, Offset(p(dimX - 6f), p(bottom)), Offset(p(dimX + 6f), p(bottom)), p(1.8f))
+            drawLine(HeightColor, Offset(p(dimX), p(ft)), Offset(p(dimX), p(fb)), p(1.8f))
+            drawLine(HeightColor, Offset(p(dimX - 6f), p(ft)), Offset(p(dimX + 6f), p(ft)), p(1.8f))
+            drawLine(HeightColor, Offset(p(dimX - 6f), p(fb)), Offset(p(dimX + 6f), p(fb)), p(1.8f))
 
-            // مقابض الزوايا
+            // مقابض الزوايا (على الإطار، برا حافة الصورة)
             val corners = listOf(
-                Offset(p(left), p(top)), Offset(p(right), p(top)),
-                Offset(p(left), p(bottom)), Offset(p(right), p(bottom))
+                Offset(p(fl), p(ft)), Offset(p(fr), p(ft)),
+                Offset(p(fl), p(fb)), Offset(p(fr), p(fb))
             )
             corners.forEach { c ->
                 drawCircle(Color.White, p(5.5f), c)
@@ -286,7 +299,7 @@ private fun DimStageContent(
         // كبسولة العرض (على خط القياس تحت)
         Box(
             modifier = Modifier
-                .offset((left + fw / 2f - 55f).dp, (bottom + 26f - 12f).dp)
+                .offset((cx - 55f).dp, (fb + 26f - 12f).dp)
                 .width(110.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -295,7 +308,7 @@ private fun DimStageContent(
         // كبسولة الطول (على خط القياس الجانبي)
         Box(
             modifier = Modifier
-                .offset((left - 34f - 30f).dp, (top + fh / 2f - 12f).dp)
+                .offset((fl - 30f - 30f).dp, (cy - 12f).dp)
                 .width(60.dp),
             contentAlignment = Alignment.Center
         ) {
