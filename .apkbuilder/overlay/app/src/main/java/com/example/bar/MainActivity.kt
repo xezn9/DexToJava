@@ -5,6 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,15 +68,39 @@ private fun BarScreen() {
         )
     }
     Box(Modifier.fillMaxSize()) {
-        // خلفية ملونة حتى يبين تأثير الزجاج عند التمرير
-        Column(
-            Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.White)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            repeat(30) { i ->
-                val color = Color.hsv(i * 37f % 360f, 0.6f, 0.9f)
-                Box(Modifier.fillMaxWidth().height(72.dp).background(color), Alignment.Center) {
-                    Text("${i + 1}", color = Color.Black)
+        // خلفية متدرجة مع دوائر ضوئية وبطاقات، حتى يبين تأثير الزجاج
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF0B1026), Color(0xFF2A1B5E), Color(0xFF0F4C75))))
+                fun glow(color: Color, x: Float, y: Float, r: Float) {
+                    val center = Offset(size.width * x, size.height * y)
+                    val radius = size.width * r
+                    drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center, radius), radius, center)
+                }
+                glow(Color(0xFFFF5E9C), .9f, .18f, .8f)
+                glow(Color(0xFF38E1D6), .05f, .55f, .75f)
+                glow(Color(0xFFFFB347), .8f, .95f, .85f)
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 150.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                repeat(14) { i ->
+                    val accent = Color.hsv((i * 47f + 190f) % 360f, .55f, 1f)
+                    Row(
+                        Modifier.fillMaxWidth().height(92.dp)
+                            .background(Color.White.copy(alpha = .10f), RoundedCornerShape(26.dp))
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(Modifier.size(52.dp).background(accent, RoundedCornerShape(16.dp)))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(150.dp, 12.dp).background(Color.White.copy(alpha = .85f), CircleShape))
+                            Box(Modifier.size(210.dp, 9.dp).background(Color.White.copy(alpha = .35f), CircleShape))
+                        }
+                    }
                 }
             }
         }
@@ -80,7 +109,8 @@ private fun BarScreen() {
             if (searching) {
                 LiquidSearchBar(
                     split = split,
-                    selectedSymbol = symbol,
+                    items = tabs,
+                    selectedKey = selected,
                     backdrop = backdrop,
                     barModifier = barModifier(),
                     modifier = Modifier.fillMaxSize(),

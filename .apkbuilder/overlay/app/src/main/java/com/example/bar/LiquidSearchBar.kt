@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -19,11 +22,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationPlatterHost
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationPlatterHost
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.min
@@ -33,7 +38,8 @@ import kotlin.math.roundToInt
 @Composable
 fun LiquidSearchBar(
     split: Boolean,
-    selectedSymbol: SfSymbol,
+    items: List<GlasmioTabItem<Int>>,
+    selectedKey: Int,
     backdrop: Backdrop,
     barModifier: Modifier,
     modifier: Modifier = Modifier,
@@ -132,29 +138,47 @@ fun LiquidSearchBar(
                         val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                         layout(full, placeable.height) {
                             // بعد الاختفاء نبعده حتى لا يستقبل اللمس
-                            placeable.placeRelative(0, if (morph.expand > .5f) 10_000 else 0)
+                            placeable.placeRelative(0, if (morph.expand > .08f) 10_000 else 0)
                         }
                     }
                     .graphicsLayer {
                         tick
-                        alpha = 1f - smooth(morph.expand / .35f)
+                        alpha = 1f - smooth(morph.expand / .08f)
                     },
             ) {
                 CompositionLocalProvider(LocalGlasmioNavigationPlatterHost provides host, content = bar)
             }
         }
 
+        val material = host.materialContext ?: rememberGlassMaterialContext()
+        val colors = material.colors
+        val leaving by remember { derivedStateOf { tick; morph.expand > .001f } }
+        if (measured && leaving) {
+            val idleColor = if (material.isDark) Color.White else Color.Black
+            items.forEachIndexed { index, item ->
+                LeavingTab(
+                    item = item,
+                    index = index,
+                    count = items.size,
+                    selected = item.key == selectedKey,
+                    color = if (item.key == selectedKey) colors.accent else idleColor,
+                    morph = morph,
+                    tick = { tick },
+                    originX = originX,
+                    originY = originY,
+                    rtl = rtl,
+                )
+            }
+        }
+
         if (split && measured) {
-            val colors = (host.materialContext ?: rememberGlassMaterialContext()).colors
             // زر التبويب الحالي بعد تقلص الشريط
             if (expanded) {
                 Box(
                     Modifier.follow { tick; morph.aStart to morph.aEnd }
-                        .graphicsLayer { tick; alpha = smooth((morph.expand - .5f) * 2f) }
                         .clickable(remember { MutableInteractionSource() }, null) { expanded = false }
                         .semantics { contentDescription = "رجوع للشريط" },
-                    Alignment.Center,
-                ) { SfIcon(selectedSymbol, null, tint = colors.accent, size = 28.dp) }
+                ) {}
             }
             // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
             Row(
@@ -176,5 +200,91 @@ fun LiquidSearchBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * نسخة من التبويب تظهر أثناء الإغلاق: الأيقونات تغبّش وتصغر وتنسحب واحدة ورا الثانية،
+ * والأيقونة المختارة تنزلق لمكان الزر الدائري. وبالرجوع تنعكس الحركة.
+ */
+@Composable
+private fun BoxScope.LeavingTab(
+    item: GlasmioTabItem<Int>,
+    index: Int,
+    count: Int,
+    selected: Boolean,
+    color: Color,
+    morph: SearchMorph,
+    tick: () -> Int,
+    originX: Float,
+    originY: Float,
+    rtl: Boolean,
+) {
+    val density = LocalDensity.current
+    // الأبعد عن الزر يختفي أولاً
+    fun gone() = smooth((morph.expand - (count - 1 - index) * .14f) / .5f)
+    fun moved() = smooth(morph.expand)
+    val blur by remember(morph, index) { derivedStateOf { tick(); 12f * gone() } }
+
+    Column(
+        Modifier
+            .align(AbsoluteAlignment.TopLeft)
+            .layout { measurable, _ ->
+                tick()
+                val d = density.density
+                val w = (72 * d).roundToInt()
+                val h = (morph.height * d).roundToInt()
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                val home = (index + .5f) * morph.splitWidth / count
+                val center = if (selected) {
+                    home + (morph.height / 2f - home) * moved()
+                } else {
+                    minOf(home - 26f * gone(), morph.aEnd.value - 24f)
+                }
+                val x = if (rtl) originX + morph.width - center else originX + center
+                layout(w, h) {
+                    placeable.place(
+                        (x * d).roundToInt() - w / 2,
+                        ((originY - morph.height / 2f) * d).roundToInt(),
+                    )
+                }
+            }
+            .graphicsLayer {
+                tick()
+                val g = if (selected) 0f else gone()
+                alpha = smooth(morph.expand / .08f) * (1f - g)
+                scaleX = 1f - .5f * g
+                scaleY = 1f - .5f * g
+            }
+            .then(
+                if (selected) Modifier
+                else Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded),
+            ),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SfIcon(
+            item.symbol, null,
+            modifier = Modifier.graphicsLayer {
+                tick()
+                if (selected) {
+                    translationY = 8.dp.toPx() * moved()
+                    scaleX = 1f + .12f * moved()
+                    scaleY = scaleX
+                }
+            },
+            tint = color,
+            size = 26.dp,
+        )
+        Text(
+            item.label,
+            color = color,
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier.graphicsLayer {
+                tick()
+                if (selected) alpha = 1f - smooth(morph.expand / .4f)
+            },
+        )
     }
 }

@@ -104,21 +104,11 @@ class SearchMorph {
     /** التصاق السائل: يظهر أثناء الحركة ويختفي بالسكون. */
     fun smoothness(): Float = if (idle) 0f else 44f * smooth(edges.maxOf { abs(it.velocity) } / 320f)
 
-    /** شكل متمطط: طرفان مدوّران وبينهما خصر يرقّ كلما اختلفت سرعة الطرفين. */
-    fun blobs(originX: Float, originY: Float, rtl: Boolean): List<Blob> {
-        fun x(v: Float) = if (rtl) originX + width - v else originX + v
-        return listOf(aStart to aEnd, bStart to bEnd).flatMap { (start, end) ->
-            val length = max(height * .8f, end.value - start.value)
+    /** السمك ثابت دائماً: التمطط يأتي من اختلاف سرعة الطرفين والخيط اللزج بين الشكلين. */
+    fun blobs(originX: Float, originY: Float, rtl: Boolean): List<Blob> =
+        listOf(aStart to aEnd, bStart to bEnd).map { (start, end) ->
+            val length = max(height, end.value - start.value)
             val center = (start.value + end.value) / 2f
-            val pulling = smooth(abs(end.velocity - start.velocity) / 700f)
-            val cap = min(height * (1f - .10f * pulling), length)
-            val waist = cap * (1f - .42f * pulling * smooth((length - height) / height))
-            val spread = (length - cap) / 2f
-            listOf(
-                Blob(x(center - spread), originY, cap, cap),
-                Blob(x(center), originY, 2f * spread + waist, waist),
-                Blob(x(center + spread), originY, cap, cap),
-            )
+            Blob(if (rtl) originX + width - center else originX + center, originY, length, height)
         }
-    }
 }
