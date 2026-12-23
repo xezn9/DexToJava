@@ -1,11 +1,9 @@
 package com.example.bar
 
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** جزء من القطرة (كل الأبعاد بوحدة dp). */
@@ -44,14 +42,12 @@ class LiquidDropPhysics {
     private val ends = Spring(85f, .74f)    // طرفا الشريط (يتأخرون فيصير "عنق" سائل)
     private val x = Spring(100f, .66f)
     private val y = Spring(95f, .62f)
-    private val tail1X = Spring(190f, .62f)
-    private val tail1Y = Spring(190f, .62f)
-    private val tail2X = Spring(95f, .60f)
-    private val tail2Y = Spring(95f, .60f)
+    private val tailX = Spring(120f, .50f)  // إزاحة ذيل القطرة عن مركز الدائرة
+    private val tailY = Spring(120f, .50f)
     private val wobble = Spring(260f, .22f) // اهتزاز جيلي
     private val press = Spring(420f, .55f)
 
-    val diameter = 64f
+    val diameter = 92f
     private var barX = 0f
     private var barY = 0f
     private var barW = 0f
@@ -104,8 +100,7 @@ class LiquidDropPhysics {
         barH = height
         if (!ready || isBar) {
             x.snap(cx); y.snap(cy)
-            tail1X.snap(cx); tail1Y.snap(cy)
-            tail2X.snap(cx); tail2Y.snap(cy)
+            tailX.snap(0f); tailY.snap(0f)
         } else if (!dropped) {
             x.target = cx
             y.target = cy
@@ -122,7 +117,7 @@ class LiquidDropPhysics {
         if (value) {
             if (!hasHome) {
                 homeX = barX.coerceIn(minX, maxX)
-                homeY = (barY - 110f).coerceIn(minY, maxY)
+                homeY = (barY - 150f).coerceIn(minY, maxY)
                 hasHome = true
             }
             body.tune(150f, .64f); ends.tune(85f, .74f)
@@ -172,28 +167,33 @@ class LiquidDropPhysics {
 
     /** يرجع false عندما تسكن الحركة كلها. */
     fun step(dt: Float): Boolean {
-        if (!dropped && ends.target != 0f && hypot(x.value - barX, y.value - barY) < 34f) {
+        if (!dropped && ends.target != 0f && hypot(x.value - barX, y.value - barY) < 40f) {
             body.target = 0f
             ends.target = 0f
             wobble.velocity -= 1.4f
         }
-        body.step(dt); ends.step(dt); x.step(dt); y.step(dt)
-        tail1X.target = x.value; tail1Y.target = y.value
-        tail1X.step(dt); tail1Y.step(dt)
-        tail2X.target = tail1X.value; tail2Y.target = tail1Y.value
-        tail2X.step(dt); tail2Y.step(dt)
-        wobble.step(dt)
+        // حركة أبطأ وأثقل مثل السائل، لكن أثناء السحب تبقى الدائرة تلحق الإصبع فوراً
+        val slow = dt * SPEED
+        val move = if (grabbed) dt else slow
+        body.step(slow); ends.step(slow); x.step(move); y.step(move)
+
+        // الذيل يمتد عكس اتجاه الحركة حسب السرعة، ثم يرتد داخل الدائرة
+        val speed = hypot(x.velocity, y.velocity)
+        val pull = if (speed > 1f) diameter * .62f * (speed / (speed + 420f)) / speed else 0f
+        tailX.target = -x.velocity * pull
+        tailY.target = -y.velocity * pull
+        tailX.step(slow); tailY.step(slow)
+        wobble.step(slow)
         press.step(dt)
 
         val still = !grabbed &&
             body.settled(.002f) && ends.settled(.002f) && x.settled(.3f) && y.settled(.3f) &&
-            tail1X.settled(.4f) && tail1Y.settled(.4f) && tail2X.settled(.4f) && tail2Y.settled(.4f) &&
+            tailX.settled(.3f) && tailY.settled(.3f) &&
             wobble.settled(.003f) && press.settled(.005f)
         if (still) {
             body.snap(body.target); ends.snap(ends.target)
             x.snap(x.target); y.snap(y.target)
-            tail1X.snap(x.value); tail1Y.snap(y.value)
-            tail2X.snap(x.value); tail2Y.snap(y.value)
+            tailX.snap(0f); tailY.snap(0f)
             wobble.snap(0f); press.snap(press.target)
             if (!dropped) isBar = true
         }
@@ -204,71 +204,54 @@ class LiquidDropPhysics {
     fun smoothness(): Float {
         if (isBar) return 0f
         val moved = hypot(x.value - barX, y.value - barY) / 30f
-        return 36f * smooth(max(max(abs(body.value), abs(ends.value)) / .15f, moved))
+        return 30f * smooth(max(max(abs(body.value), abs(ends.value)) / .15f, moved))
     }
 
+    /**
+     * القطرة جسم واحد: الشريط نفسه ينكمش ويتكوّر حتى يصير الدائرة.
+     * أول عنصر هو الدائرة، والباقي (الذيل) متداخل معها دائماً فلا ينفصل عنها.
+     */
     fun blobs(): List<Blob> {
-        val bar = Blob(barX, barY, barW, barH)
-        if (isBar) return listOf(bar)
+        if (isBar) return listOf(Blob(barX, barY, barW, barH))
 
-        val a = body.value.coerceIn(-.03f, 1.1f)
-        val b = ends.value.coerceIn(-.035f, 1f)
+        val a = body.value.coerceIn(-.04f, 1.12f)
+        val b = ends.value.coerceIn(-.035f, 1.06f)
         val a01 = a.coerceIn(0f, 1f)
         val b01 = b.coerceIn(0f, 1f)
-        val jelly = wobble.value.coerceIn(-.16f, .16f)
-        val swell = 1f + .14f * press.value
-        val cx = x.value
-        val cy = y.value
+        val jelly = wobble.value.coerceIn(-.13f, .13f)
+        val swell = 1f + .10f * press.value
 
-        // الطرفان يبقيان قرب مكان الشريط ثم ينسحبان داخل القطرة
-        val half = (barW - barH) / 2f
-        val spread = half * (1f - b)
-        val follow = smooth(b01 * 1.5f)
-        val endX = lerp(barX, cx, follow)
-        val endY = lerp(barY, cy, follow)
-        val endSize = lerp(barH, diameter * .56f, b01)
+        // تمدد باتجاه الحركة وانضغاط بالاتجاه المعاكس
+        val vx = x.velocity
+        val vy = y.velocity
+        val stretch = .16f * b01 * (vx * vx - vy * vy) / (vx * vx + vy * vy + 250_000f)
 
-        val neck = 1f - .46f * sin(PI.toFloat() * b01)
-        val thickness = lerp(barH, diameter * .5f, b01) * neck
-        val bridge = Blob(endX, endY, 2f * spread + thickness, thickness)
+        val width = lerp(barW, diameter * swell, b) * (1f + jelly + stretch)
+        val height = lerp(barH, diameter * swell, a) * (1f - jelly - stretch)
+        val main = Blob(x.value, y.value, width, height)
 
-        val mainSize = lerp(barH * .3f, diameter * swell, a01) + max(0f, a - 1f) * diameter * .5f
-        val main = Blob(cx, cy, mainSize * (1f + jelly), mainSize * (1f - jelly))
+        val show = smooth((b01 - .7f) / .3f) * smooth(a01)
+        val length = hypot(tailX.value, tailY.value) * show
+        if (length < 2f) return listOf(main)
 
+        val dirX = tailX.value * show / length
+        val dirY = tailY.value * show / length
+        val radius = min(width, height) / 2f
+        val reach = min(length, diameter * .6f)
         val result = ArrayList<Blob>(6)
         result += main
-
-        fun add(blob: Blob) {
-            // الجزء المغمور بالكامل داخل الدائرة لا يغيّر الشكل، نحذفه حتى تبقى الدائرة نظيفة
-            val reach = hypot(blob.cx - main.cx, blob.cy - main.cy) + max(blob.w, blob.h) / 2f
-            if (reach > min(main.w, main.h) / 2f - .5f) result += blob
-        }
-
-        add(bridge)
-        if (b01 > .02f) {
-            add(Blob(endX - spread, endY, endSize, endSize))
-            add(Blob(endX + spread, endY, endSize, endSize))
-        }
-
-        // ذيل القطرة: يتمدد خلف الدائرة عند السحب ثم يرتد إليها
-        val tail = smooth((a01 - .2f) / .6f)
-        if (tail > 0f) {
-            fun trail(tx: Float, ty: Float, size: Float, limit: Float) {
-                var dx = tx - cx
-                var dy = ty - cy
-                val length = hypot(dx, dy)
-                if (length > limit) {
-                    dx *= limit / length
-                    dy *= limit / length
-                }
-                add(Blob(cx + dx, cy + dy, size * tail, size * tail))
-            }
-            trail(tail1X.value, tail1Y.value, diameter * .68f, diameter * .48f)
-            trail(tail2X.value, tail2Y.value, diameter * .42f, diameter * .86f)
+        // دوائر متدرجة ومتقاربة ترسم شكل دمعة متصل
+        for (i in 1..5) {
+            val t = i / 5f
+            val r = radius * (1f - .68f * t)
+            val offset = (radius - r) * min(1f, reach / 8f) + reach * t
+            result += Blob(main.cx + dirX * offset, main.cy + dirY * offset, 2f * r, 2f * r)
         }
         return result
     }
 }
+
+private const val SPEED = .6f
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 

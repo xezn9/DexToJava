@@ -278,7 +278,7 @@ fun LiquidDropBar(
                         alpha = smooth((physics.bodyProgress - .65f) / .35f)
                     },
                     tint = tint,
-                    size = 28.dp,
+                    size = 38.dp,
                 )
             }
         }
