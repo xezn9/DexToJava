@@ -50,7 +50,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** لقطة إطار واحد من القطرة بالبكسل. */
-private class DropFrame(
+internal class DropFrame(
     val left: Int,
     val top: Int,
     val width: Int,
@@ -58,7 +58,7 @@ private class DropFrame(
     val shape: Shape,
 )
 
-private fun dropFrame(blobs: List<Blob>, smoothness: Float, barHeight: Float, density: Float): DropFrame {
+internal fun dropFrame(blobs: List<Blob>, smoothness: Float, barHeight: Float, density: Float): DropFrame {
     val pad = smoothness / 4f + 3f
     val left = floor((blobs.minOf { it.cx - it.w / 2f } - pad) * density).toInt()
     val top = floor((blobs.minOf { it.cy - it.h / 2f } - pad) * density).toInt()
@@ -290,7 +290,7 @@ private fun contentAlpha(physics: LiquidDropPhysics): Float =
 
 /** زجاج القطرة بنفس إعدادات زجاج الشريط السفلي. */
 @Composable
-private fun BoxScope.GlassDrop(
+internal fun BoxScope.GlassDrop(
     frame: State<DropFrame?>,
     host: GlasmioNavigationPlatterHost,
     backdrop: Backdrop,

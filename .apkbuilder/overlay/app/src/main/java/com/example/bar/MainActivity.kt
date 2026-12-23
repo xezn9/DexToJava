@@ -46,6 +46,22 @@ private fun BarScreen() {
     val compact = remember { mutableFloatStateOf(0f) }
     val backdrop = rememberLayerBackdrop()
     var dropped by rememberSaveable { mutableStateOf(false) }
+    var split by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) } // تبقى true حتى تلتحم القطرة
+    val barModifier: BoxScope.() -> Modifier = {
+        Modifier.align(Alignment.BottomCenter)
+            .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp)
+    }
+    val navigationBar: @Composable () -> Unit = {
+        GlasmioNavigationBar(
+            items = tabs,
+            selectedKey = selected,
+            onSelected = { selected = it },
+            onExpand = { compact.floatValue = 0f },
+            compactProgress = compact,
+            compactSize = 48.dp,
+        )
+    }
     Box(Modifier.fillMaxSize()) {
         // خلفية ملونة حتى يبين تأثير الزجاج عند التمرير
         Column(
@@ -60,30 +76,45 @@ private fun BarScreen() {
             }
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
-            LiquidDropBar(
-                dropped = dropped,
-                selectedSymbol = tabs.first { it.key == selected }.symbol,
-                backdrop = backdrop,
-                modifier = Modifier.fillMaxSize(),
-                barModifier = Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
-            ) {
-                GlasmioNavigationBar(
-                    items = tabs,
-                    selectedKey = selected,
-                    onSelected = { selected = it },
-                    onExpand = { compact.floatValue = 0f },
-                    compactProgress = compact,
-                    compactSize = 48.dp,
+            val symbol = tabs.first { it.key == selected }.symbol
+            if (searching) {
+                LiquidSearchBar(
+                    split = split,
+                    selectedSymbol = symbol,
+                    backdrop = backdrop,
+                    barModifier = barModifier(),
+                    modifier = Modifier.fillMaxSize(),
+                    onMerged = { searching = false },
+                    bar = navigationBar,
+                )
+            } else {
+                LiquidDropBar(
+                    dropped = dropped,
+                    selectedSymbol = symbol,
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxSize(),
+                    barModifier = barModifier(),
+                    bar = navigationBar,
                 )
             }
-            // زر التحويل: يقبل الضغط المتكرر، كل ضغطة تعكس الحركة من مكانها
-            GlasmioButton(
-                onClick = { dropped = !dropped },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
-                size = GlasmioButtonSize.Large,
+            Column(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(if (dropped) "رجّع الشريط" else "حوّل إلى قطرة")
+                // كل ضغطة تعكس الحركة من مكانها
+                if (!dropped) {
+                    GlasmioButton(
+                        onClick = { split = !split; if (split) searching = true },
+                        size = GlasmioButtonSize.Large,
+                    ) { Text(if (split) "ادمج البحث" else "افصل زر البحث") }
+                }
+                if (!searching) {
+                    GlasmioButton(
+                        onClick = { dropped = !dropped },
+                        size = GlasmioButtonSize.Large,
+                    ) { Text(if (dropped) "رجّع الشريط" else "حوّل إلى قطرة") }
+                }
             }
         }
     }
