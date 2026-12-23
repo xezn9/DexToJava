@@ -1,4 +1,4 @@
-name: Release APK
+name: build
 on:
   push:
     branches: [main]
@@ -63,15 +63,26 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.6.0
       - name: Build
-        run: bash ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          find_project() { find . -name settings.gradle.kts -exec grep -l 'glasmio-ui' {} + | head -1; }
+          f=$(find_project)
+          if [ -z "$f" ]; then
+            for z in $(find . -maxdepth 2 -name '*.zip'); do unzip -oq "$z" -d _project; done
+            f=$(find_project)
+          fi
+          if [ -z "$f" ]; then echo "Project not found. Files:"; find . -maxdepth 3 -not -path './.git*'; exit 1; fi
+          cd "$(dirname "$f")"
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GlassBar.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: GlassBar
-          path: app/build/outputs/apk/release/app-release.apk
+          path: GlassBar.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk GlassBar.apk
-          gh release create "v${{ github.run_number }}" GlassBar.apk --title "GlassBar v${{ github.run_number }}" --notes "arm64, R8"
+        run: gh release create "v${{ github.run_number }}" GlassBar.apk --title "GlassBar v${{ github.run_number }}" --notes "arm64, R8"
