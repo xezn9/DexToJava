@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -19,6 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
@@ -29,6 +33,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.LocalNavigationLabelVisibility
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // هنا تغيّر أسماء التبويبات وأيقوناتها
 private val tabs = listOf(
@@ -55,17 +62,68 @@ private fun BarScreen() {
     var searching by rememberSaveable { mutableStateOf(false) } // تبقى true حتى تلتحم القطرة
     val barModifier: BoxScope.() -> Modifier = {
         Modifier.align(Alignment.BottomCenter)
-            .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp)
+            .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp)
+    }
+    // الشريط يصغر عند النزول ويكبر عند الصعود أو تغيير التبويب
+    val scroll = rememberScrollState()
+    var small by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val shrink = animateFloatAsState(
+        if (small && !dropped && !searching) 1f else 0f,
+        spring(dampingRatio = .7f, stiffness = 260f),
+        label = "bar shrink",
+    )
+    val labels = remember { { (1f - shrink.value).coerceIn(0f, 1f) } }
+    LaunchedEffect(scroll) {
+        var anchor = scroll.value
+        snapshotFlow { scroll.value }.collect { value ->
+            if (dropped || searching) {
+                anchor = value
+            } else if (value - anchor > 24) {
+                small = true
+                anchor = value
+            } else if (anchor - value > 24) {
+                small = false
+                anchor = value
+            } else if ((small && value > anchor) || (!small && value < anchor)) {
+                anchor = value
+            }
+        }
+    }
+    // إذا الشريط صغير نكبّره أولاً ثم نبدأ التحويل، حتى ما يقفز حجمه
+    fun whenFullSize(action: () -> Unit) {
+        scope.launch {
+            if (small) {
+                small = false
+                delay(250)
+            }
+            action()
+        }
     }
     val navigationBar: @Composable () -> Unit = {
-        GlasmioNavigationBar(
-            items = tabs,
-            selectedKey = selected,
-            onSelected = { selected = it },
-            onExpand = { compact.floatValue = 0f },
-            compactProgress = compact,
-            compactSize = 48.dp,
-        )
+        Box(
+            Modifier.graphicsLayer {
+                val scale = 1f - .1f * shrink.value
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(.5f, 1f)
+            },
+            propagateMinConstraints = true,
+        ) {
+            CompositionLocalProvider(LocalNavigationLabelVisibility provides labels) {
+                GlasmioNavigationBar(
+                    items = tabs,
+                    selectedKey = selected,
+                    onSelected = {
+                        selected = it
+                        small = false
+                    },
+                    onExpand = { compact.floatValue = 0f },
+                    compactProgress = compact,
+                    compactSize = 48.dp,
+                )
+            }
+        }
     }
     Box(Modifier.fillMaxSize()) {
         // خلفية متدرجة مع دوائر ضوئية وبطاقات، حتى يبين تأثير الزجاج
@@ -82,7 +140,7 @@ private fun BarScreen() {
                 glow(Color(0xFFFFB347), .8f, .95f, .85f)
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(scroll)
                     .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 150.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -135,13 +193,13 @@ private fun BarScreen() {
                 // كل ضغطة تعكس الحركة من مكانها
                 if (!dropped) {
                     GlasmioButton(
-                        onClick = { split = !split; if (split) searching = true },
+                        onClick = { whenFullSize { split = !split; if (split) searching = true } },
                         size = GlasmioButtonSize.Large,
                     ) { Text(if (split) "ادمج البحث" else "افصل زر البحث") }
                 }
                 if (!searching) {
                     GlasmioButton(
-                        onClick = { dropped = !dropped },
+                        onClick = { whenFullSize { dropped = !dropped } },
                         size = GlasmioButtonSize.Large,
                     ) { Text(if (dropped) "رجّع الشريط" else "حوّل إلى قطرة") }
                 }

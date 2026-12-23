@@ -1458,6 +1458,9 @@ private fun NavigationTabLayout(
     ) { content() }
 }
 
+/** من 1 (الأسماء ظاهرة) إلى 0 (مخفية). يُقرأ أثناء القياس والرسم فقط. */
+val LocalNavigationLabelVisibility = androidx.compose.runtime.staticCompositionLocalOf<(() -> Float)?> { null }
+
 @Composable
 private fun <T> NavigationTabContent(
     item: GlasmioTabItem<T>,
@@ -1474,6 +1477,11 @@ private fun <T> NavigationTabContent(
 ) {
     val colors = LocalGlassColors.current
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
+    val visibility = LocalNavigationLabelVisibility.current
+    val baseLabelAlpha = labelAlpha
+    @Suppress("NAME_SHADOWING")
+    val labelAlpha: (() -> Float)? = if (visibility == null || isHorizontal) baseLabelAlpha
+        else ({ (baseLabelAlpha?.invoke() ?: 1f) * visibility() })
     SfIcon(
         symbol = item.symbol,
         contentDescription = item.contentDescription,
@@ -1536,7 +1544,17 @@ private fun <T> NavigationTabContent(
                 if (labelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
                     Modifier.graphicsLayer {
                         if (labelAlpha != null) {
-                            alpha = labelAlpha().coerceIn(0f, 1f)
+                            val shown = labelAlpha().coerceIn(0f, 1f)
+                            alpha = shown * shown
+                            if (visibility != null) {
+                                // الاسم يغبّش ويصغر وهو يختفي
+                                scaleX = .6f + .4f * shown
+                                scaleY = scaleX
+                                val blur = (1f - shown) * 6.dp.toPx()
+                                renderEffect = if (blur > .5f) {
+                                    androidx.compose.ui.graphics.BlurEffect(blur, blur, androidx.compose.ui.graphics.TileMode.Decal)
+                                } else null
+                            }
                         }
                         if (selected) {
                             selectedColorFilter?.let { colorFilter = it.value }
