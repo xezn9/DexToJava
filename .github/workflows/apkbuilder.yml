@@ -1,6 +1,8 @@
 name: build-glass
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -72,3 +74,12 @@ jobs:
         with:
           name: glass-apk
           path: library/app/build/outputs/apk/debug/*.apk
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" library/app/build/outputs/apk/debug/*.apk \
+            --target "$GITHUB_SHA" \
+            --title "Glass build ${{ github.run_number }}" \
+            --notes "Debug APK (arm64-v8a)"
