@@ -1,0 +1,25 @@
+name: build-glass
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Prepare project
+        run: |
+          if [ ! -f library/gradlew ]; then
+            unzip -oq glass-project.zip || { echo "glass-project.zip not found:"; ls -la; exit 1; }
+          fi
+          test -f library/gradlew
+      - run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          "$SDK" 'platforms;android-37.1' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - run: cd library && bash ./gradlew :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-apk
+          path: library/app/build/outputs/apk/debug/*.apk
