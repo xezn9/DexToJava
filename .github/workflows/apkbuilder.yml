@@ -57,7 +57,12 @@ jobs:
           PY
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - run: unzip -q glass-project.zip
+      - name: Prepare project
+        run: |
+          if [ ! -f library/gradlew ]; then
+            unzip -oq glass-project.zip || { echo "glass-project.zip not found:"; ls -la; exit 1; }
+          fi
+          test -f library/gradlew
       - run: |
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK" --licenses > /dev/null || true
