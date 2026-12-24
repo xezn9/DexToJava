@@ -65,12 +65,12 @@ jobs:
         shell: bash
         run: |
           is_project() {
-            [ -f "$1/app/build.gradle.kts" ] && grep -q 'dev.xezn.liquidfiles' "$1/app/build.gradle.kts"
+            [ -f "$1/app/build.gradle.kts" ] && [ -d "$1/glasmio-scaffold" ] && grep -q 'dev.xezn.liquidfiles' "$1/app/build.gradle.kts"
           }
           find_in() {
             while IFS= read -r s; do
               if is_project "$(dirname "$s")"; then dirname "$s"; return; fi
-            done < <(find "$1" -name settings.gradle.kts -not -path '*/.git/*')
+            done < <(find "$1" -name settings.gradle.kts -not -path '*/.git/*' -not -path '*/.apkbuilder/*')
           }
           project=""
           n=0
