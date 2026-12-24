@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,6 +47,7 @@ private const val FLAT_FADE = 0.10f      // تلاشي رسمة الدمج ال�
 private const val OPEN_T = 0.80f   // press -> fully settled
 private const val CLOSE_T = 0.60f  // close start -> pill settled
 
+private const val CARD_GRAY = 20f       // عتمة القائمة: أقل = أغمق
 private const val REF_W = 1080f
 
 // re-tap tuning
@@ -617,16 +617,12 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 phase == Phase.Closing && now > GOO_END -> (1f - (now - GOO_END) / FLAT_FADE).coerceIn(0f, 1f)
                 else -> 0f
             }
-            if (flat < 1f) {
-                if (card != null) GlassShape(card, u, RoundedCornerShape(clampR(fr.bodyR, card) * u))
-                if (pill != null && fr.pillShape) GlassShape(pill, u, CircleShape)
-            }
+            if (flat < 1f && pill != null && fr.pillShape) GlassShape(pill, u, CircleShape)
 
             // الزر + الكارت (فلتر الدمج السائل وقت الإغلاق)
-            if (flat > 0f) Canvas(
+            Canvas(
                 Modifier.fillMaxSize().graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
-                    alpha = flat
                     if (fr.goo) renderEffect = goo
                 }
             ) {
@@ -634,12 +630,13 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     color, Offset(b[0] * u, b[1] * u),
                     Size((b[2] - b[0]) * u, (b[3] - b[1]) * u), CornerRadius(r * u),
                 )
-                if (pill != null && fr.pillShape) {
+                if (flat > 0f && pill != null && fr.pillShape) {
                     val g = fr.pillGray / 255f
-                    shape(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, Color(g, g, g, fr.pillAlpha))
+                    shape(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, Color(g, g, g, fr.pillAlpha * flat))
                 }
                 if (card != null) {
-                    val g = fr.bodyGray / 255f
+                    val open = ((card[3] - card[1] - ah) / (1293f - ah)).coerceIn(0f, 1f)
+                    val g = (fr.bodyGray + (CARD_GRAY - fr.bodyGray) * open) / 255f
                     shape(card, clampR(fr.bodyR, card), Color(g, g, g))
                 }
             }
@@ -664,11 +661,11 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     Offset(b[0] * u, b[1] * u), Size((b[2] - b[0]) * u, (b[3] - b[1]) * u),
                     CornerRadius(r * u), style = Stroke(2.5f * u),
                 )
-                if (fr.rim > 0.01f && flat > 0.01f) {
+                if (fr.rim > 0.01f) {
                     if (pill != null && fr.pillShape) {
                         rim(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, fr.pillAlpha * fr.rim * flat)
                     }
-                    if (card != null) rim(card, clampR(fr.bodyR, card), fr.rim * flat)
+                    if (card != null) rim(card, clampR(fr.bodyR, card), fr.rim)
                 }
             }
 
