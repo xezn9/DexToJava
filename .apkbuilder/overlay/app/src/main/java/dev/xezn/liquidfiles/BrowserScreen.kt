@@ -9,7 +9,8 @@ import android.text.format.DateFormat
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import android.widget.Toast
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -86,6 +87,7 @@ internal fun open(context: Context, file: File) {
     }.onFailure { Toast.makeText(context, "لا يوجد تطبيق يفتح هذا الملف", Toast.LENGTH_SHORT).show() }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val context = LocalContext.current
@@ -96,7 +98,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     var error by remember(path) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     // الملف المفتوحة قائمته، وعداد لتحديث القائمة بعد أي تغيير
-    var selected by remember(path) { mutableStateOf<File?>(null) }
+    var selected by remember(path) { mutableStateOf<Entry?>(null) }
     var changes by remember(path) { mutableIntStateOf(0) }
     val entries by key(path) {
         produceState(cache[path], resumes, allowed, ready, changes) {
@@ -165,9 +167,13 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     items(list, key = { it.file.path }) { entry ->
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable {
-                                    if (entry.isDir) onOpenFolder(entry.file.path) else selected = entry.file
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        if (entry.isDir) onOpenFolder(entry.file.path) else selected = entry
+                                    },
+                                    // الضغط المطول يفتح القائمة للملفات والمجلدات
+                                    onLongClick = { selected = entry },
+                                )
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -186,8 +192,13 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
             }
         }
         }
-        selected?.let { file ->
-            FileMenu(file, restricted, onChanged = { changes++ }, onClose = { selected = null })
+        selected?.let { item ->
+            FileMenu(
+                item.file, item.isDir, restricted,
+                onOpenFolder = { onOpenFolder(item.file.path) },
+                onChanged = { changes++ },
+                onClose = { selected = null },
+            )
         }
         // العنوان والمسار بين زر الرجوع والزر الثنائي
         Column(

@@ -7,9 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -82,33 +80,42 @@ private fun share(context: Context, file: File) {
 
 /** ما يكتب فوق ملف موجود: name.zip ثم name (1).zip */
 private fun freeName(file: File, ext: String): File {
-    var out = File(file.parentFile, "${file.nameWithoutExtension}.$ext")
+    // اسم المجلد ينأخذ كامل حتى لو بيه نقطة
+    val base = if (file.isDirectory) file.name else file.nameWithoutExtension
+    var out = File(file.parentFile, "$base.$ext")
     var i = 1
-    while (out.exists()) out = File(file.parentFile, "${file.nameWithoutExtension} (${i++}).$ext")
+    while (out.exists()) out = File(file.parentFile, "$base (${i++}).$ext")
     return out
 }
 
 private fun compress(file: File, ext: String) {
     val out = freeName(file, ext)
+    // المجلد ينضغط بكل اللي بداخله، وأي خطأ قراءة يوقف العملية
+    val items = file.walkTopDown().onFail { _, e -> throw e }
+    fun entryName(item: File) = item.relativeTo(file.absoluteFile.parentFile!!).invariantSeparatorsPath
     try {
         if (ext == "zip") {
             ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                zip.putNextEntry(ZipEntry(file.name))
-                file.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
+                for (item in items) {
+                    zip.putNextEntry(ZipEntry(entryName(item) + if (item.isDirectory) "/" else ""))
+                    if (item.isFile) item.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             }
         } else {
             SevenZOutputFile(out).use { seven ->
-                seven.putArchiveEntry(seven.createArchiveEntry(file, file.name))
-                file.inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        seven.write(buffer, 0, n)
+                val buffer = ByteArray(64 * 1024)
+                for (item in items) {
+                    seven.putArchiveEntry(seven.createArchiveEntry(item, entryName(item)))
+                    if (item.isFile) item.inputStream().use { input ->
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            seven.write(buffer, 0, n)
+                        }
                     }
+                    seven.closeArchiveEntry()
                 }
-                seven.closeArchiveEntry()
             }
         }
     } catch (e: Throwable) {
@@ -117,12 +124,15 @@ private fun compress(file: File, ext: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: () -> Unit) {
+fun FileMenu(
+    file: File, isDir: Boolean, restricted: Boolean,
+    onOpenFolder: () -> Unit, onChanged: () -> Unit, onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = remember { BottomMenuState() }
+    var closing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var name by remember(file) { mutableStateOf(TextFieldValue(file.name)) }
     var deleting by remember { mutableStateOf(false) }
@@ -130,7 +140,10 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
 
     // ينزل القائمة بحركة، وبعدين ينفذ
     fun dismissThen(block: () -> Unit) {
-        scope.launch { sheet.hide() }.invokeOnCompletion {
+        if (closing) return
+        closing = true
+        scope.launch {
+            sheet.hide()
             onClose()
             block()
         }
@@ -156,7 +169,9 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
         }
     }
 
-    val main = buildList {
+    val main = if (isDir) {
+        listOf(Action("فتح", Icons.Rounded.FolderOpen, 0xFF0A84FF) { dismissThen(onOpenFolder) })
+    } else buildList {
         if (file.extension.equals("apk", true)) {
             add(Action("تثبيت", Icons.Rounded.InstallMobile, 0xFF30C759) { withReadable(::install) })
         }
@@ -176,21 +191,14 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
         Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = sheet,
-        containerColor = Color(0xFF121214),
-        shape = RoundedCornerShape(topStart = 64.dp, topEnd = 64.dp),
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(70.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
-        },
-    ) {
+    // أثناء الضغط أو الحذف ما تنسد القائمة
+    BottomMenu(sheet, onDismiss = { if (!busy) dismissThen {} }) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp), Alignment.Center) { FileIcon(file) }
+                Box(Modifier.size(52.dp), Alignment.Center) { if (isDir) FolderIcon(file) else FileIcon(file) }
                 Text(
                     file.name, Modifier.weight(1f).padding(horizontal = 14.dp),
                     color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
@@ -235,15 +243,22 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
     GlasmioAlertDialog(
         visible = deleting,
         onDismissRequest = { deleting = false },
-        title = "حذف الملف؟",
+        title = if (isDir) "حذف المجلد؟" else "حذف الملف؟",
         // العلامة المخفية تخلي اسم الملف الإنكليزي يصطف لليمين
-        message = "\u200F${file.name}\nما يمكن استرجاعه.",
+        message = "\u200F${file.name}\n" +
+            if (isDir) "ينحذف كل اللي بداخله، وما يمكن استرجاعه." else "ما يمكن استرجاعه.",
         buttons = listOf(
             GlasmioAlertButtonSpec("إلغاء", { deleting = false }, GlasmioAlertButtonRole.Cancel),
             GlasmioAlertButtonSpec("حذف", {
                 deleting = false
-                if (file.delete()) onChanged() else toast(context, "تعذّر الحذف")
-                dismissThen {}
+                busy = true
+                scope.launch {
+                    // حذف المجلد الكبير ياخذ وقت، فيصير بالخلفية
+                    val deleted = withContext(Dispatchers.IO) { file.deleteRecursively() }
+                    if (!deleted) toast(context, "تعذّر الحذف")
+                    onChanged()
+                    dismissThen {}
+                }
             }, GlasmioAlertButtonRole.Destructive),
         ),
     )

@@ -8,6 +8,12 @@ import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.*
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -422,14 +428,34 @@ fun GlasmioAlertButton(
     }
     val fill = baseFill.copy(alpha = baseFill.alpha * if (enabled) 1f else 0.45f)
 
+    // حركة الانضغاط: تكمل للآخر حتى لو كانت اللمسة سريعة
+    val interaction = remember { MutableInteractionSource() }
+    val press = remember { Animatable(0f) }
+    LaunchedEffect(interaction) {
+        interaction.interactions.collectLatest {
+            if (it is PressInteraction.Press) {
+                press.animateTo(1f, tween(90))
+            } else if (it is PressInteraction.Release || it is PressInteraction.Cancel) {
+                press.animateTo(1f, tween(90))
+                press.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+            }
+        }
+    }
+
     Row(
         modifier
             .height(48.dp)
+            .graphicsLayer {
+                val scale = 1f - 0.08f * press.value
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(Capsule())
             .background(fill)
+            .drawBehind { drawRect(Color.White.copy(alpha = (0.18f * press.value).coerceIn(0f, 1f))) }
             .clickable(
                 enabled = enabled,
-                interactionSource = null,
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
