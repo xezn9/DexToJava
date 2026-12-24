@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -24,9 +26,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.glass.GlassSurface
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -38,8 +42,9 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------------------
 // Timeline constants (seconds)
 // ---------------------------------------------------------------------------
-private const val FADE_IN = 0.05f      // ظهور طبقة الحركة فوق الزر
-private const val FADE_OUT_AT = 0.45f  // بداية رجوع الزر الزجاجي بالإغلاق
+private const val BUTTON_BACK_AT = 0.45f // الزر الأصلي يرجع جوه الطبقة قبل ما تنشال
+private const val GOO_END = 0.30f
+private const val FLAT_FADE = 0.10f      // تلاشي رسمة الدمج السائل حتى يبين الزجاج
 private const val OPEN_T = 0.80f   // press -> fully settled
 private const val CLOSE_T = 0.60f  // close start -> pill settled
 
@@ -532,7 +537,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 val nb = now.body
                 if (nb == null) {
                     // only the pill is left (settling): a plain, fresh opening
-                    start(Phase.Opening, FADE_IN, null, null)
+                    start(Phase.Opening, 0f, null, null)
                 } else {
                     val to = bestMatch(OPEN_BOX, MIN_REVERSE_T, 0.30f, nb)
                     val p = now.pill
@@ -555,23 +560,17 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
         }
     }
     val active = phase != Phase.Closed
-    // الزر الزجاجي وطبقة الحركة يتبدلون بتلاشي ناعم، حتى ما يبين فرق الشكل
+    // الطبقة ترسم نفس زجاج الزر، فالتبديل بينهم ما يبين
     val now = clock.value
     val buttonHidden = when (phase) {
         Phase.Closed -> false
-        Phase.Opening -> now >= FADE_IN
-        Phase.Open -> true
-        Phase.Closing -> now < FADE_OUT_AT
-    }
-    val layerAlpha = when (phase) {
-        Phase.Opening -> (now / FADE_IN).coerceIn(0f, 1f)
-        Phase.Closing -> 1f - ((now - FADE_OUT_AT) / (CLOSE_T - FADE_OUT_AT)).coerceIn(0f, 1f)
-        else -> 1f
+        Phase.Opening, Phase.Open -> true
+        Phase.Closing -> now < BUTTON_BACK_AT
     }
     SideEffect { onActive(buttonHidden) }
     if (!active) return
-    // أثناء الحركة ما يصير شي؛ الإغلاق بس بعد ما تكتمل
-    BackHandler { if (phase == Phase.Open) tap() }
+    // زر الرجوع يسدها أثناء الفتح أو وهي مفتوحة
+    BackHandler { if (phase != Phase.Closing) tap() }
 
     val doc = ImageBitmap.imageResource(R.drawable.doc_list)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -612,11 +611,22 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             val pill = fr.pill?.let(::mapPill)
             val card = fr.body?.let(::mapBody)
 
+            // الدمج السائل ما ينرسم بالزجاج، فبس وقته نستخدم رسمة صلبة
+            val flat = when {
+                fr.goo -> 1f
+                phase == Phase.Closing && now > GOO_END -> (1f - (now - GOO_END) / FLAT_FADE).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (flat < 1f) {
+                if (card != null) GlassShape(card, u, RoundedCornerShape(clampR(fr.bodyR, card) * u))
+                if (pill != null && fr.pillShape) GlassShape(pill, u, CircleShape)
+            }
+
             // الزر + الكارت (فلتر الدمج السائل وقت الإغلاق)
-            Canvas(
+            if (flat > 0f) Canvas(
                 Modifier.fillMaxSize().graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
-                    alpha = layerAlpha
+                    alpha = flat
                     if (fr.goo) renderEffect = goo
                 }
             ) {
@@ -634,7 +644,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 }
             }
 
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = layerAlpha }) {
+            Canvas(Modifier.fillMaxSize()) {
                 // النقاط والأيقونة
                 if (pill != null && fr.pillContent > 0.01f) {
                     val k = if (fr.iconFixed) 0.7f + 0.3f * fr.pillContent else (pill[2] - pill[0]) / aw
@@ -654,23 +664,21 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     Offset(b[0] * u, b[1] * u), Size((b[2] - b[0]) * u, (b[3] - b[1]) * u),
                     CornerRadius(r * u), style = Stroke(2.5f * u),
                 )
-                if (fr.rim > 0.01f) {
+                if (fr.rim > 0.01f && flat > 0.01f) {
                     if (pill != null && fr.pillShape) {
-                        rim(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, fr.pillAlpha * fr.rim)
+                        rim(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, fr.pillAlpha * fr.rim * flat)
                     }
-                    if (card != null) rim(card, clampR(fr.bodyR, card), fr.rim)
+                    if (card != null) rim(card, clampR(fr.bodyR, card), fr.rim * flat)
                 }
             }
 
-            // اللمس: الطبقة تبلع كل الضغطات اللي برّه الزر أثناء الحركة
+            // اللمس: الطبقة تبلع الضغطات حتى ما توصل للملفات
             val phaseNow by rememberUpdatedState(phase)
             Box(
                 Modifier.fillMaxSize().pointerInput(u, anchor.width) {
                     val slack = 12.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        // لازم تبدي الضغطة والقائمة مكتملة أصلاً
-                        val wasOpen = phaseNow == Phase.Open
                         val up = waitForUpOrCancellation()
                         val pos = down.position
                         val insideCard = pos.x in anchor.left..(anchor.left + 750f * u) &&
@@ -678,8 +686,9 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                         // الضغط على مكان الزر يشتغل بأي لحظة ويعكس الحركة، مثل الملف الأصلي
                         val onButton = pos.x in (anchor.left - slack)..(anchor.left + anchor.width + slack) &&
                             pos.y in (anchor.top - slack)..(anchor.top + anchor.height + slack)
-                        // أما برّه القائمة فيشتغل بس إذا كانت مكتملة
-                        val outside = wasOpen && phaseNow == Phase.Open && !insideCard
+// مثل الأصلي: أثناء الفتح أي ضغطة تسدها من نفس النقطة،
+                        // وأثناء الإغلاق الضغط برّه ما يعيد فتحها
+                        val outside = phaseNow == Phase.Opening || (phaseNow == Phase.Open && !insideCard)
                         if (up != null && (onButton || outside)) tap()
                     }
                 }
@@ -688,3 +697,17 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
     }
 }
 
+
+/** سطح زجاج بنفس إعدادات الزر، على المستطيل [b] (بوحدات الفيديو) */
+@Composable
+private fun GlassShape(b: FloatArray, u: Float, shape: Shape) {
+    val size = with(LocalDensity.current) {
+        DpSize(((b[2] - b[0]) * u).coerceAtLeast(0f).toDp(), ((b[3] - b[1]) * u).coerceAtLeast(0f).toDp())
+    }
+    GlassSurface(
+        modifier = Modifier
+            .absoluteOffset { IntOffset((b[0] * u).roundToInt(), (b[1] * u).roundToInt()) }
+            .requiredSize(size),
+        shape = shape,
+    ) {}
+}

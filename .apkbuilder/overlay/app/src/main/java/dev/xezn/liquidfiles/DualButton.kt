@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -24,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.glass.GlassSurface
 import kotlin.math.roundToInt
 
 /** مكان الزر الثنائي بالبكسل (من يسار وأعلى الشاشة) */
@@ -154,9 +155,9 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
             .absoluteOffset(x = extra * v[LEFT], y = (DUAL_HEIGHT - height) / 2)
             .alpha(if (hidden) 0f else 1f),
     ) {
-        GlasmioIconButton(
-            onClick = {},
+        GlassSurface(
             modifier = Modifier.requiredSize(width, height).semantics { contentDescription = "المزيد" },
+            shape = CircleShape,
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val p = v[WIDE].coerceIn(0f, 1f)
@@ -170,7 +171,7 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
                 }
             }
         }
-        // اللمس يروح لهاي الطبقة، فما يطلع وميض الضغط مال الزجاج
+        // طبقة اللمس (بدون وميض ضغط)
         Box(
             Modifier.requiredSize(width, height)
                 .pointerInput(Unit) { detectTapGestures { click() } },
