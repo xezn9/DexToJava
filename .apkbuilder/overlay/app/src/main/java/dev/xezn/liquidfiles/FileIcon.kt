@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -31,6 +32,7 @@ private class FileType(val label: String, val color: Long)
 /** لإضافة نوع جديد: ضيف سطر هنا */
 private fun typeOf(ext: String): FileType = when (ext) {
     "apk", "apks", "xapk", "apkm" -> FileType("APK", 0xFF34A853)
+    "pdf" -> FileType("PDF", 0xFFD32F2F)
     "dex" -> FileType("DEX", 0xFF00897B)
     "smali" -> FileType("SMALI", 0xFF7E57C2)
     "xml" -> FileType("XML", 0xFFEF6C00)
@@ -83,6 +85,17 @@ fun FileIcon(file: File) {
             Image(it, null, Modifier.size(42.dp))
             return
         }
+    }
+    // أيقونات جاهزة من صور
+    val picture = when (ext) {
+        "html", "htm" -> R.drawable.ic_file_html
+        "css" -> R.drawable.ic_file_css
+        "js" -> R.drawable.ic_file_js
+        else -> null
+    }
+    if (picture != null) {
+        Image(painterResource(picture), null, Modifier.size(46.dp))
+        return
     }
     val type = typeOf(ext)
     Box(Modifier.size(36.dp, 44.dp)) {
