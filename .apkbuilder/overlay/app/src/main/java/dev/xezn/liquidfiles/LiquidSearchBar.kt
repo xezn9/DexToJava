@@ -1,4 +1,4 @@
-package com.example.bar
+package dev.xezn.liquidfiles
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,7 +54,7 @@ fun LiquidSearchBar(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val host = remember { GlasmioNavigationPlatterHost() }
-    val morph = remember { SearchMorph() }
+    val morph = remember { SearchMorph().also { if (split) it.apply(SearchMode.Split, animate = false) } }
     val frame = remember { mutableStateOf<DropFrame?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }

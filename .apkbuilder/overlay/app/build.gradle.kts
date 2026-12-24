@@ -3,11 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "com.example.bar"
+    namespace = "dev.xezn.liquidfiles"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion = "27.1.12297006"
     defaultConfig {
-        applicationId = "com.example.bar"
+        applicationId = "dev.xezn.liquidfiles"
         minSdk = 31
         targetSdk = 37
         versionCode = 1
@@ -32,4 +32,5 @@ android {
 dependencies {
     implementation(project(":glasmio-ui"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.compose.material:material-icons-extended")
 }

@@ -1,4 +1,4 @@
-package com.example.bar
+package dev.xezn.liquidfiles
 
 import kotlin.math.ceil
 import kotlin.math.max

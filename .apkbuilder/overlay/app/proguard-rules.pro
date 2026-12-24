@@ -1,1 +1,1 @@
--keep class com.example.bar.MainActivity
+-keep class dev.xezn.liquidfiles.MainActivity

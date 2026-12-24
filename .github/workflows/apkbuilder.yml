@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: 'فك ضغط المشروع (ApkBuilder)'
         run: |
           python3 - <<'PY'
@@ -59,6 +61,26 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
+      - name: Find and unzip project
+        run: |
+          project=""
+          # أحدث zip مرفوع أولاً
+          while IFS= read -r z; do
+            rm -rf "$RUNNER_TEMP/src" && mkdir -p "$RUNNER_TEMP/src"
+            unzip -oq "$z" -d "$RUNNER_TEMP/src" || continue
+            f=$(grep -rl --include=settings.gradle.kts 'glasmio-ui' "$RUNNER_TEMP/src" | head -1)
+            if [ -n "$f" ] && grep -q 'dev.xezn.liquidfiles' "$(dirname "$f")/app/build.gradle.kts"; then
+              project=$(dirname "$f")
+              echo "Using: $z"
+              break
+            fi
+          done < <(git -c core.quotepath=false ls-files '*.zip' | while IFS= read -r z; do
+            echo "$(git log -1 --format=%ct -- "$z") $z"
+          done | sort -rn | cut -d' ' -f2-)
+          if [ -z "$project" ]; then
+            echo "::error::No LiquidFiles zip found in the repository"; git ls-files; exit 1
+          fi
+          echo "PROJECT_DIR=$project" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -66,23 +88,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.6.0
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.22.1"
       - name: Build
         run: |
-          find_project() { find . -name settings.gradle.kts -exec grep -l 'glasmio-ui' {} + | head -1; }
-          f=$(find_project)
-          if [ -z "$f" ]; then
-            for z in $(find . -maxdepth 2 -name '*.zip'); do unzip -oq "$z" -d _project; done
-            f=$(find_project)
-          fi
-          if [ -z "$f" ]; then echo "Project not found. Files:"; find . -maxdepth 3 -not -path './.git*'; exit 1; fi
-          cd "$(dirname "$f")"
+          cd "$PROJECT_DIR"
           gradle :app:assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GlassBar.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/LiquidFiles.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: GlassBar
-          path: GlassBar.apk
+          name: LiquidFiles
+          path: LiquidFiles.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${{ github.run_number }}" GlassBar.apk --title "GlassBar v${{ github.run_number }}" --notes "arm64, R8"
+        run: gh release create "v${{ github.run_number }}" LiquidFiles.apk --title "LiquidFiles v${{ github.run_number }}" --notes "arm64, R8"

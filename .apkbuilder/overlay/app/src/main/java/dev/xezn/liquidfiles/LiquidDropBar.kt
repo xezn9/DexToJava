@@ -1,4 +1,4 @@
-package com.example.bar
+package dev.xezn.liquidfiles
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
