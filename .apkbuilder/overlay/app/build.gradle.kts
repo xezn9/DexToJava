@@ -10,16 +10,28 @@ android {
         applicationId = "dev.xezn.liquidfiles"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // رقم يزيد ويه كل build على GitHub
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.$run"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    // توقيع ثابت: لا تغيّر الملف، وإلا التحديث ما يتنصب فوق القديم
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("liquidfiles.p12")
+            storeType = "pkcs12"
+            storePassword = "liquidfiles"
+            keyAlias = "liquidfiles"
+            keyPassword = "liquidfiles"
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     compileOptions {

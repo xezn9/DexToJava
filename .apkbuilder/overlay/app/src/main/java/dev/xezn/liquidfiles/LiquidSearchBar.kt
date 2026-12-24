@@ -1,10 +1,9 @@
 package dev.xezn.liquidfiles
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import com.kyant.shapes.Capsule
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
@@ -30,7 +29,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.glass.NativeControlLensStyle
+import io.github.neoruaa.glasmio.glass.nativeControlLens
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
+import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
@@ -132,7 +138,27 @@ fun LiquidSearchBar(
                 }
             }
 
-        GlassDrop(frame, host, backdrop, grabbed = false)
+        // نسجّل زجاج الشريط حتى المؤشر المتحرك ياخذ نفس لون المؤشر الأصلي بالضبط
+        val dropBackdrop = rememberLayerBackdrop()
+        Box(Modifier.fillMaxSize().layerBackdrop(dropBackdrop)) {
+            GlassDrop(frame, host, backdrop, grabbed = false)
+        }
+        val material = host.materialContext ?: rememberGlassMaterialContext()
+        val leaving by remember { derivedStateOf { tick; morph.expand > .001f } }
+        // تحت الشريط الأصلي، حتى يستلم المؤشر الأصلي فوقه بدون ومضة
+        if (measured && leaving) {
+            LeavingIndicator(
+                count = items.size,
+                iconHome = iconCenters[selectedKey],
+                backdrop = rememberCombinedBackdrop(backdrop, dropBackdrop),
+                isDark = material.isDark,
+                morph = morph,
+                tick = { tick },
+                originX = originX,
+                originY = originY,
+                rtl = rtl,
+            )
+        }
 
         Box(
             barModifier.fillMaxWidth().onGloballyPositioned {
@@ -171,22 +197,9 @@ fun LiquidSearchBar(
             }
         }
 
-        val material = host.materialContext ?: rememberGlassMaterialContext()
         val colors = material.colors
-        val leaving by remember { derivedStateOf { tick; morph.expand > .001f } }
         if (measured && leaving) {
             val idleColor = if (material.isDark) Color.White else Color.Black
-            // المؤشر ينرسم قبل الأيقونات حتى يبقى خلفها
-            LeavingIndicator(
-                count = items.size,
-                iconHome = iconCenters[selectedKey],
-                color = if (material.isDark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .10f),
-                morph = morph,
-                tick = { tick },
-                originX = originX,
-                originY = originY,
-                rtl = rtl,
-            )
             items.forEachIndexed { index, item ->
                 LeavingTab(
                     item = item,
@@ -323,7 +336,8 @@ private fun BoxScope.LeavingTab(
 private fun BoxScope.LeavingIndicator(
     count: Int,
     iconHome: Offset?,
-    color: Color,
+    backdrop: Backdrop,
+    isDark: Boolean,
     morph: SearchMorph,
     tick: () -> Int,
     originX: Float,
@@ -351,16 +365,34 @@ private fun BoxScope.LeavingIndicator(
                 val barStart = if (rtl) originX + morph.width else originX
                 val direction = if (rtl) -1f else 1f
                 val from = (iconHome.x / d - barStart) * direction
-                val x = barStart + (from + (morph.height / 2f - from) * morph.expand) * direction
+                // يوصل مكانه قبل ما يبدي الشريط الأصلي بالظهور (expand = .08)
+                val away = ((morph.expand - .08f) / .92f).coerceIn(0f, 1f)
+                val x = barStart + (from + (morph.height / 2f - from) * away) * direction
                 val placeable = measurable.measure(Constraints.fixed(w, h))
                 layout(w, h) {
                     placeable.place((x * d - w / 2f).roundToInt(), (originY * d - h / 2f).roundToInt())
                 }
             }
-            .graphicsLayer {
-                tick()
-                alpha = reveal() * smooth(morph.expand / .08f)
-            }
-            .background(color, CircleShape),
+            .drawPlainBackdrop(
+                backdrop = backdrop,
+                shape = { Capsule() },
+                // نفس تأثير المؤشر الأصلي بوضع السكون
+                effects = {
+                    nativeControlLens(
+                        style = NativeControlLensStyle.TabBarIndicator,
+                        liftProgress = 0f,
+                        isDark = isDark,
+                    )
+                },
+                layerBlock = {
+                    tick()
+                    alpha = reveal()
+                },
+                onDrawSurface = {
+                    if (!isRuntimeShaderSupported()) {
+                        drawRect((if (isDark) Color.White else Color.Black).copy(alpha = .10f))
+                    }
+                },
+            ),
     )
 }
