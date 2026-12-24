@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -108,11 +107,7 @@ private fun App(resumes: Int) {
             GlasmioIconButton(onClick = {}, modifier = Modifier.align(Alignment.TopEnd).then(corner)) {
                 Icon(Icons.Rounded.MoreVert, "المزيد", tint = Color.White)
             }
-            if (inBrowser) {
-                GlasmioIconButton(onClick = ::up, modifier = Modifier.align(Alignment.TopStart).then(corner)) {
-                    Icon(Icons.Rounded.ChevronRight, "رجوع", tint = Color.White)
-                }
-            }
+            BackButton(visible = inBrowser, onClick = ::up, modifier = Modifier.align(Alignment.TopStart).then(corner))
         }
     }
 }
