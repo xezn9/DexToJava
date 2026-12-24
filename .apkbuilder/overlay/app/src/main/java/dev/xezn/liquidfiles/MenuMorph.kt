@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // الحركة من LiquidMenuMorph.kt، مربوطة بمكان الزر الثنائي، والقائمة فارغة مؤقتاً
@@ -284,14 +285,14 @@ private fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
         Frame(
             body = body,
             bodyR = body?.let { clampR(OPEN_R.eval(t)[0], it) } ?: 0f,
-            bodyGray = if (morph) 86f + (31f - 86f) * smooth01((t - 0.084f) / (0.118f - 0.084f)) else 31f,
+            bodyGray = 31f,
             pill = when {
                 !morph -> floatArrayOf(p[0], p[1], p[2], p[3])
                 t < 0.098f -> body            // only anchors the fading icons
                 else -> null
             },
             pillShape = !morph,
-            pillGray = p[4],
+            pillGray = 31f,
             pillContent = p[5],
             pillAlpha = p[6],
             iconFixed = false,
@@ -484,6 +485,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
     var residual by remember { mutableStateOf<Residual?>(null) }
     var ghost by remember { mutableStateOf<Ghost?>(null) }
     val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<Job?>(null) }
 
     /** The frame that is on screen right now (track + re-tap residual + fading bud). */
     fun currentFrame(): Frame {
@@ -494,15 +496,24 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
 
     /** Plays [newPhase] from clock time [t0]. A running animation is cancelled by snapTo. */
     fun start(newPhase: Phase, t0: Float, res: Residual?, gh: Ghost?) {
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             clock.snapTo(t0)                       // reset first, then switch phase (no stale frame)
             residual = res
             ghost = gh
             phase = newPhase
+            onActive(true)                         // يختفي الزر الأصلي بنفس الفريم
             val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
             val ms = ((total - t0) * 1000f * SLOW).toInt()
             if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
-            phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
+            if (newPhase == Phase.Closing) {
+                // نرجّع الزر الأصلي ونبقي الطبقة فوقه فريمين، حتى ما يصير فريم فارغ
+                onActive(false)
+                repeat(2) { withFrameNanos { } }
+                phase = Phase.Closed
+            } else {
+                phase = Phase.Open
+            }
             residual = null
             ghost = null
         }
@@ -548,7 +559,6 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
         }
     }
     val active = phase != Phase.Closed
-    SideEffect { onActive(active) }
     if (!active) return
     BackHandler { tap() }
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +34,7 @@ val DUAL_WIDTH = 108.dp
 val DUAL_HEIGHT = 48.dp
 
 /** معامل إبطاء الحركات: أكبر = أبطأ (1 = سرعة الفيديو الأصلي) */
-const val SLOW = 1.6f
+const val SLOW = 2.3f
 
 private class Curve(private vararg val v: Float) {
     fun at(t: Float): Float {
@@ -141,6 +143,7 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
     }
 
     val v = value
+    val click by rememberUpdatedState(onClick)
     val extra: Dp = DUAL_WIDTH - DUAL_HEIGHT
     val height = DUAL_HEIGHT * v[TALL]
     val width = (DUAL_HEIGHT + extra * v[WIDE] - extra * v[LEFT]).coerceAtLeast(height)
@@ -152,7 +155,7 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
             .alpha(if (hidden) 0f else 1f),
     ) {
         GlasmioIconButton(
-            onClick = { if (expanded) onClick() },
+            onClick = {},
             modifier = Modifier.requiredSize(width, height).semantics { contentDescription = "المزيد" },
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -168,6 +171,13 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
                     drawDoc(doc, size.width - DUAL_WIDTH.toPx() * 0.222f, center.y, v[SCALE], v[ALPHA])
                 }
             }
+        }
+        // بالوضع الثنائي اللمس يروح لهاي الطبقة، فما يطلع وميض الضغط مال الزجاج
+        if (expanded) {
+            Box(
+                Modifier.requiredSize(width, height)
+                    .pointerInput(Unit) { detectTapGestures { click() } },
+            )
         }
     }
 }
