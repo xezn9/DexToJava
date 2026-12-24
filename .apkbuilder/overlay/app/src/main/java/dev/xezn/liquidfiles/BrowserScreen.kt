@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
-import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.Formatter
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,20 +61,9 @@ private fun entry(context: Context, file: File, isDir: Boolean, size: Long, modi
     return Entry(file, isDir, info)
 }
 
-/** يرجع null إذا فشلت القراءة عن طريق شيزوكو */
-private fun load(context: Context, path: String, service: IFileService?): List<Entry>? {
+private fun load(context: Context, path: String): List<Entry> {
     val all = if (isRestricted(path)) {
-        runCatching {
-            val rows = mutableListOf<String>()
-            do {
-                val page = service!!.list(path, rows.size)
-                rows += page
-            } while (page.size == PAGE_SIZE)
-            rows.map {
-                val (type, size, modified, name) = it.split("|", limit = 4)
-                entry(context, File(path, name), type == "d", size.toLong(), modified.toLong())
-            }
-        }.getOrNull() ?: return null
+        ShizukuAccess.list(path).map { entry(context, File(path, it.name), it.isDir, it.size, it.modified) }
     } else {
         File(path).listFiles().orEmpty().map { entry(context, it, it.isDirectory, it.length(), it.lastModified()) }
     }
@@ -83,14 +72,12 @@ private fun load(context: Context, path: String, service: IFileService?): List<E
 }
 
 /** التطبيقات الثانية ما تكدر تقرا Android/data، فننسخ الملف للكاش ونفتح النسخة */
-private fun copyToCache(context: Context, file: File, service: IFileService): File {
+private fun copyToCache(context: Context, file: File): File {
     val dir = File(context.cacheDir, "shizuku")
     dir.deleteRecursively()
     dir.mkdirs()
     val copy = File(dir, file.name)
-    ParcelFileDescriptor.AutoCloseInputStream(service.open(file.path)).use { input ->
-        copy.outputStream().use { input.copyTo(it) }
-    }
+    ShizukuAccess.copy(file, copy)
     return copy
 }
 
@@ -110,15 +97,22 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val allowed = remember(resumes) { Environment.isExternalStorageManager() }
     // null = جاري التحميل
     val restricted = isRestricted(path)
-    val service = ShizukuAccess.service
+    val ready = ShizukuAccess.ready
+    var error by remember(path) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed, service) {
-            if (allowed && (!restricted || service != null)) {
-                withContext(Dispatchers.IO) { load(context, path, service) }?.let {
-                    cache[path] = it
-                    value = it
-                }
+        produceState(cache[path], resumes, allowed, ready) {
+            if (allowed && (!restricted || ready)) {
+                runCatching { withContext(Dispatchers.IO) { load(context, path) } }
+                    .onSuccess {
+                        error = null
+                        cache[path] = it
+                        value = it
+                    }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        error = (it.cause ?: it).toString()
+                    }
             }
         }
     }
@@ -144,7 +138,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     )
                 }) { Text("منح الإذن") }
             }
-            restricted && service == null && list == null -> Column(
+            restricted && !ready && list == null -> Column(
                 Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = headerSpace, bottom = 32.dp),
                 Arrangement.Center, Alignment.CenterHorizontally,
             ) {
@@ -156,7 +150,11 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     }
                 }) { Text("اتصال") }
             }
-            list == null -> {}
+            list == null -> error?.let {
+                Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
+                    Text("تعذّرت قراءة المجلد:\n$it", color = Gray, fontSize = 14.sp)
+                }
+            } ?: Unit
             list.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("المجلد فارغ", color = Gray) }
             else -> key(path) {
                 LazyColumn(
@@ -173,10 +171,10 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                                     when {
                                         entry.isDir -> onOpenFolder(entry.file.path)
                                         !restricted -> open(context, entry.file)
-                                        service != null -> scope.launch {
+                                        else -> scope.launch {
                                             Toast.makeText(context, "جاري الفتح…", Toast.LENGTH_SHORT).show()
                                             runCatching {
-                                                withContext(Dispatchers.IO) { copyToCache(context, entry.file, service) }
+                                                withContext(Dispatchers.IO) { copyToCache(context, entry.file) }
                                             }.onSuccess { open(context, it) }.onFailure {
                                                 Toast.makeText(context, "تعذّر فتح الملف", Toast.LENGTH_SHORT).show()
                                             }
