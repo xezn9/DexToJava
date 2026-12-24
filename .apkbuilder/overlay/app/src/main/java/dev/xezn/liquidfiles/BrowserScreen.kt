@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.Formatter
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** ‎/storage/emulated/0 */
@@ -47,25 +49,49 @@ private class Entry(val file: File, val isDir: Boolean, val info: String)
 // آخر محتوى لكل مجلد، حتى ما تطلع الواجهة فارغة أثناء حركة الرجوع
 private val cache = HashMap<String, List<Entry>>()
 
-private fun load(context: Context, path: String): List<Entry> =
-    File(path).listFiles().orEmpty()
-        .filterNot { it.name.startsWith(".") }
-        .map {
-            val dir = it.isDirectory
-            val date = DateFormat.format("yyyy/MM/dd", it.lastModified())
-            val info = if (dir) "$date" else "$date  •  ${Formatter.formatShortFileSize(context, it.length())}"
-            Entry(it, dir, info)
-        }
-        .sortedWith(compareBy<Entry> { !it.isDir }.thenBy { it.file.name.lowercase() })
+/** أندرويد يمنع هذني المجلدين حتى ويه إذن كل الملفات */
+private fun isRestricted(path: String) = listOf("data", "obb").any {
+    val dir = "${storageRoot.path}/Android/$it"
+    path == dir || path.startsWith("$dir/")
+}
 
-private fun open(context: Context, file: File) {
-    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-    runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        )
-    }.onFailure { Toast.makeText(context, "لا يوجد تطبيق يفتح هذا الملف", Toast.LENGTH_SHORT).show() }
+private fun entry(context: Context, file: File, isDir: Boolean, size: Long, modified: Long): Entry {
+    val date = DateFormat.format("yyyy/MM/dd", modified)
+    val info = if (isDir) "$date" else "$date  •  ${Formatter.formatShortFileSize(context, size)}"
+    return Entry(file, isDir, info)
+}
+
+/** يرجع null إذا فشلت القراءة عن طريق شيزوكو */
+private fun load(context: Context, path: String, service: IFileService?): List<Entry>? {
+    val all = if (isRestricted(path)) {
+        runCatching {
+            val rows = mutableListOf<String>()
+            do {
+                val page = service!!.list(path, rows.size)
+                rows += page
+            } while (page.size == PAGE_SIZE)
+            rows.map {
+                val (type, size, modified, name) = it.split("|", limit = 4)
+                entry(context, File(path, name), type == "d", size.toLong(), modified.toLong())
+            }
+        }.getOrNull() ?: return null
+    } else {
+        File(path).listFiles().orEmpty().map { entry(context, it, it.isDirectory, it.length(), it.lastModified()) }
+    }
+    return all.filterNot { it.file.name.startsWith(".") }
+        .sortedWith(compareBy<Entry> { !it.isDir }.thenBy { it.file.name.lowercase() })
+}
+
+/** التطبيقات الثانية ما تكدر تقرا Android/data، فننسخ الملف للكاش ونفتح النسخة */
+private fun copyToCache(context: Context, file: File, service: IFileService): File {
+    val dir = File(context.cacheDir, "shizuku")
+    dir.deleteRecursively()
+    dir.mkdirs()
+    val copy = File(dir, file.name)
+    ParcelFileDescriptor.AutoCloseInputStream(service.open(file.path)).use { input ->
+        copy.outputStream().use { input.copyTo(it) }
+    }
+    return copy
 }
 
 @Composable
@@ -73,9 +99,17 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val context = LocalContext.current
     val allowed = remember(resumes) { Environment.isExternalStorageManager() }
     // null = جاري التحميل
+    val restricted = isRestricted(path)
+    val service = ShizukuAccess.service
+    val scope = rememberCoroutineScope()
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed) {
-            if (allowed) value = withContext(Dispatchers.IO) { load(context, path) }.also { cache[path] = it }
+        produceState(cache[path], resumes, allowed, service) {
+            if (allowed && (!restricted || service != null)) {
+                withContext(Dispatchers.IO) { load(context, path, service) }?.let {
+                    cache[path] = it
+                    value = it
+                }
+            }
         }
     }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -100,6 +134,18 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     )
                 }) { Text("منح الإذن") }
             }
+            restricted && service == null && list == null -> Column(
+                Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = headerSpace, bottom = 32.dp),
+                Arrangement.Center, Alignment.CenterHorizontally,
+            ) {
+                Text("هذا المجلد يحتاج شيزوكو", color = Color.White, fontSize = 17.sp)
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = {
+                    if (!ShizukuAccess.connect()) {
+                        Toast.makeText(context, "شغّل تطبيق شيزوكو أولاً", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("اتصال") }
+            }
             list == null -> {}
             list.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("المجلد فارغ", color = Gray) }
             else -> key(path) {
@@ -113,7 +159,20 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     items(list, key = { it.file.path }) { entry ->
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable { if (entry.isDir) onOpenFolder(entry.file.path) else open(context, entry.file) }
+                                .clickable {
+                                    when {
+                                        entry.isDir -> onOpenFolder(entry.file.path)
+                                        !restricted -> open(context, entry.file)
+                                        service != null -> scope.launch {
+                                            Toast.makeText(context, "جاري الفتح…", Toast.LENGTH_SHORT).show()
+                                            runCatching {
+                                                withContext(Dispatchers.IO) { copyToCache(context, entry.file, service) }
+                                            }.onSuccess { open(context, it) }.onFailure {
+                                                Toast.makeText(context, "تعذّر فتح الملف", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                }
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
