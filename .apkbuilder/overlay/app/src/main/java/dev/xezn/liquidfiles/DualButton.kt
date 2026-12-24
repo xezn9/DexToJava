@@ -31,6 +31,9 @@ class DualAnchor(val left: Float, val top: Float, val width: Float, val height: 
 val DUAL_WIDTH = 108.dp
 val DUAL_HEIGHT = 48.dp
 
+/** معامل إبطاء الحركات: أكبر = أبطأ (1 = سرعة الفيديو الأصلي) */
+const val SLOW = 1.6f
+
 private class Curve(private vararg val v: Float) {
     fun at(t: Float): Float {
         if (t <= v[0]) return v[1]
@@ -94,17 +97,18 @@ fun DrawScope.drawDualContent(
     progress: Float, alpha: Float,
 ) {
     val p = progress.coerceIn(0f, 1f)
-    // النقاط تكبر شوي من مقاس الزر الدائري إلى مقاس الصورة
-    val r = (2f + 1.45f * p).dp.toPx() * k
-    val gap = (6f + 3.4f * p).dp.toPx() * k
+    // نفس مقاس نقاط الزر الدائري
+    val r = 2.dp.toPx() * k
+    val gap = 6.dp.toPx() * k
     val dotX = left + width / 2f + (width * 0.232f - width / 2f) * p
     for (i in -1..1) drawCircle(Color.White.copy(alpha = alpha), r, Offset(dotX, cy + i * gap))
     drawDoc(doc, left + width * 0.778f, cy, k, alpha)
 }
 
 private fun DrawScope.drawDoc(doc: ImageBitmap, cx: Float, cy: Float, k: Float, alpha: Float) {
-    val w = 22.4.dp.toPx() * k
-    val h = w * doc.height / doc.width
+    // ارتفاع الأيقونة = ارتفاع النقاط الثلاث (16dp)
+    val h = 16.dp.toPx() * k
+    val w = h * doc.width / doc.height
     drawImage(
         doc,
         dstOffset = IntOffset((cx - w / 2f).roundToInt(), (cy - h / 2f).roundToInt()),
@@ -128,7 +132,7 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
         val from = value
         val first = pose(expanded, 0f)
         val total = if (expanded) 530f else 520f
-        Animatable(0f).animateTo(total, tween(total.toInt(), easing = LinearEasing)) {
+        Animatable(0f).animateTo(total, tween((total * SLOW).toInt(), easing = LinearEasing)) {
             val now = pose(expanded, this.value)
             // إذا انعكست الحركة بالنص ما يصير قفز
             val w = (1f - this.value / 120f).coerceAtLeast(0f)
@@ -153,8 +157,8 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val p = v[WIDE].coerceIn(0f, 1f)
-                val r = (2f + 1.45f * p).dp.toPx()
-                val gap = (6f + 3.4f * p).dp.toPx()
+                val r = 2.dp.toPx()
+                val gap = 6.dp.toPx()
                 val x = size.width / 2f + (DUAL_WIDTH.toPx() * 0.232f - size.width / 2f) * p
                 for (i in -1..1) drawCircle(Color.White, r, Offset(x, center.y + i * gap))
             }

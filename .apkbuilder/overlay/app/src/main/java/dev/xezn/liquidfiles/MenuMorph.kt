@@ -500,7 +500,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             ghost = gh
             phase = newPhase
             val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
-            val ms = ((total - t0) * 1000f).toInt()
+            val ms = ((total - t0) * 1000f * SLOW).toInt()
             if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
             phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
             residual = null
