@@ -113,7 +113,9 @@ private fun App(resumes: Int) {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
                             // الشرط يمنع اللمس على الواجهة الطالعة من تغيير المسار
                             if (page == null) {
-                                HomeScreen(onPhone = { if (path == page) path = storageRoot.path })
+                                TopBlur(height = 60.dp) {
+                                    HomeScreen(onPhone = { if (path == page) path = storageRoot.path })
+                                }
                             } else {
                                 BrowserScreen(page, resumes, onOpenFolder = { if (path == page) path = it })
                             }

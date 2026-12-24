@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +39,8 @@ import kotlinx.coroutines.withContext
 
 /** ‎/storage/emulated/0 */
 val storageRoot: File = Environment.getExternalStorageDirectory()
+
+private val HEADER_HEIGHT = 80.dp
 
 private class Entry(val file: File, val isDir: Boolean, val info: String)
 
@@ -73,12 +78,15 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
             if (allowed) value = withContext(Dispatchers.IO) { load(context, path) }.also { cache[path] = it }
         }
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)) {
-        Title(if (path == storageRoot.path) "هاتفي" else File(path).name)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // المساحة فوق أول عنصر، والقائمة تمر من تحتها عند التمرير
+    val headerSpace = statusTop + HEADER_HEIGHT
+    Box(Modifier.fillMaxSize()) {
+        TopBlur(height = HEADER_HEIGHT) {
         val list = entries
         when {
             !allowed -> Column(
-                Modifier.fillMaxSize().padding(32.dp),
+                Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = headerSpace, bottom = 32.dp),
                 Arrangement.Center, Alignment.CenterHorizontally,
             ) {
                 Text("يحتاج التطبيق إذن الوصول لكل الملفات", color = Color.White, fontSize = 17.sp)
@@ -98,7 +106,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = 10.dp,
+                        top = headerSpace,
                         bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                     ),
                 ) {
@@ -122,6 +130,27 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                     }
                 }
             }
+        }
+        }
+        // العنوان والمسار بين زر الرجوع والزر الثنائي
+        Column(
+            Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(start = 18.dp + 48.dp + 10.dp, end = 18.dp + DUAL_WIDTH + 10.dp, top = 8.dp)
+                .heightIn(min = 48.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                if (path == storageRoot.path) "هاتفي" else File(path).name,
+                color = Color.White, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                path.removePrefix("/storage/"),
+                color = Gray, fontSize = 12.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // المسار من اليسار لليمين، فتصير النقاط بنهايته
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            )
         }
     }
 }
