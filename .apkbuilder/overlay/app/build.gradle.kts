@@ -45,6 +45,13 @@ dependencies {
     // ضغط 7z
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
+    // zip بكلمة سر وتعديل محتواه
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    // محرر dex
+    implementation("com.android.tools.smali:smali:3.0.9")
+    implementation("com.android.tools.smali:smali-baksmali:3.0.9")
+    // توقيع APK بعد التعديل
+    implementation("com.android.tools.build:apksig:9.4.1")
     implementation(project(":glasmio-ui"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.animation:animation")

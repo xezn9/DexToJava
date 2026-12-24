@@ -145,7 +145,9 @@ fun FileMenu(
         if (!restricted && !inside) return dismissThen { block(context, file) }
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { if (inside) Archive.extract(context, file.path) else copyToCache(context, file) }
+                withPassword {
+                    withContext(Dispatchers.IO) { if (inside) Archive.extract(context, file.path) else copyToCache(context, file) }
+                }
             }
                 .onSuccess { copy -> dismissThen { block(context, copy) } }
                 .onFailure { toast(context, "تعذّر فتح الملف") }
@@ -156,7 +158,7 @@ fun FileMenu(
     fun openInside() {
         if (Archive.isArchive(file.name)) return dismissThen(onBrowse)
         withReadable { context, readable ->
-            if (canView(readable)) onView(readable.path, readable != file) else open(context, readable)
+            if (canView(readable)) onView(readable.path, restricted) else open(context, readable)
         }
     }
 
@@ -170,6 +172,17 @@ fun FileMenu(
         }
     }
 
+    // عمليات تاخذ وقت: تصير بالخلفية والقائمة تبقى لحد ما تخلص
+    fun work(done: String, block: () -> Unit) {
+        busy = true
+        scope.launch {
+            runCatching { withPassword { withContext(Dispatchers.IO) { block() } } }
+                .onSuccess { toast(context, done); onChanged() }
+                .onFailure { toast(context, it.message ?: "فشلت العملية") }
+            dismissThen {}
+        }
+    }
+
     val main = if (isDir) {
         listOf(Action("فتح", Icons.Rounded.FolderOpen, 0xFF0A84FF) { dismissThen(onOpenFolder) })
     } else buildList {
@@ -178,18 +191,29 @@ fun FileMenu(
         }
         add(Action("فتح", Icons.Rounded.FileOpen, 0xFF0A84FF) { openInside() })
         add(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { withReadable(::share) })
+        if (file.extension.equals("apk", true) && !restricted && !Archive.isInside(file.path)) {
+            add(Action("توقيع APK", Icons.Rounded.VerifiedUser, 0xFF00C7BE) {
+                work("تم التوقيع") {
+                    var out = File(file.parentFile, "${file.nameWithoutExtension}_signed.apk")
+                    var i = 1
+                    while (out.exists()) out = File(file.parentFile, "${file.nameWithoutExtension}_signed (${i++}).apk")
+                    ApkSign.sign(file, out)
+                }
+            })
+        }
     }
-    // شيزوكو وداخل الأرشيف للقراءة فقط
-    val readOnly = restricted || Archive.isInside(file.path)
-    val edit = if (readOnly) emptyList() else listOf(
-        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
-        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
+    // شيزوكو للقراءة فقط، وداخل الأرشيف: تسمية وحذف (بدون ضغط)
+    val inside = Archive.isInside(file.path)
+    val removable = !restricted && (!inside || Archive.canRemove(file.path))
+    val edit = if (!removable) emptyList() else listOfNotNull(
+        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") }.takeIf { !inside },
+        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") }.takeIf { !inside },
         Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) {
             name = TextFieldValue(file.name, TextRange(file.name.length))
             renaming = true
         },
     )
-    val danger = if (readOnly) emptyList() else listOf(
+    val danger = if (!removable) emptyList() else listOf(
         Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
     )
 
@@ -230,7 +254,11 @@ fun FileMenu(
                 val newName = name.text.trim()
                 val target = File(file.parentFile, newName)
                 when {
-                    newName.isEmpty() || '/' in newName -> toast(context, "اسم غير صالح")
+                    newName.isEmpty() || newName == "." || newName == ".." || '/' in newName -> toast(context, "اسم غير صالح")
+                    inside -> {
+                        renaming = false
+                        work("تمت التسمية") { Archive.rename(context, file.path, newName) }
+                    }
                     target.exists() -> toast(context, "الاسم موجود")
                     file.renameTo(target) -> { renaming = false; onChanged(); dismissThen {} }
                     else -> toast(context, "تعذّرت التسمية")
@@ -253,13 +281,17 @@ fun FileMenu(
             GlasmioAlertButtonSpec("إلغاء", { deleting = false }, GlasmioAlertButtonRole.Cancel),
             GlasmioAlertButtonSpec("حذف", {
                 deleting = false
-                busy = true
-                scope.launch {
-                    // حذف المجلد الكبير ياخذ وقت، فيصير بالخلفية
-                    val deleted = withContext(Dispatchers.IO) { file.deleteRecursively() }
-                    if (!deleted) toast(context, "تعذّر الحذف")
-                    onChanged()
-                    dismissThen {}
+                if (inside) {
+                    work("تم الحذف") { Archive.delete(context, file.path) }
+                } else {
+                    busy = true
+                    scope.launch {
+                        // حذف المجلد الكبير ياخذ وقت، فيصير بالخلفية
+                        val deleted = withContext(Dispatchers.IO) { file.deleteRecursively() }
+                        if (!deleted) toast(context, "تعذّر الحذف")
+                        onChanged()
+                        dismissThen {}
+                    }
                 }
             }, GlasmioAlertButtonRole.Destructive),
         ),

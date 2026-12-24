@@ -158,6 +158,8 @@ private fun HtmlView(file: File) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = true
+                // صفحة محلية تكدر تحمل ملفاتها من الإنترنت
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 loadUrl(android.net.Uri.fromFile(file).toString())

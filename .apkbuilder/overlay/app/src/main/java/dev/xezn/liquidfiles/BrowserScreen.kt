@@ -110,9 +110,9 @@ fun BrowserScreen(
     var selected by remember(path) { mutableStateOf<Entry?>(null) }
     var changes by remember(path) { mutableIntStateOf(0) }
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed, ready, changes) {
+        produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue) {
             if (allowed && (!restricted || ready)) {
-                runCatching { withContext(Dispatchers.IO) { load(context, path) } }
+                runCatching { withPassword { withContext(Dispatchers.IO) { load(context, path) } } }
                     .onSuccess {
                         error = null
                         cache[path] = it
@@ -123,6 +123,26 @@ fun BrowserScreen(
                         error = (it.cause ?: it).toString()
                     }
             }
+        }
+    }
+    // الصورة تنفتح بضغطة وحدة، وداخل أرشيف أو Android/data نطلع نسخة أولاً
+    var opening by remember(path) { mutableStateOf(false) }
+    fun openImage(file: File) {
+        if (opening) return
+        val inside = Archive.isInside(file.path)
+        if (!inside && !restricted) return onView(file.path, false)
+        opening = true
+        scope.launch {
+            runCatching {
+                withPassword {
+                    withContext(Dispatchers.IO) { if (inside) Archive.extract(context, file.path) else copyToCache(context, file) }
+                }
+            }
+                .onSuccess { onView(it.path, restricted) }
+                .onFailure {
+                    if (it !is CancellationException) Toast.makeText(context, "تعذّر فتح الصورة", Toast.LENGTH_SHORT).show()
+                }
+            opening = false
         }
     }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -178,7 +198,11 @@ fun BrowserScreen(
                             Modifier.fillMaxWidth()
                                 .combinedClickable(
                                     onClick = {
-                                        if (entry.isDir) onOpenFolder(entry.file.path) else selected = entry
+                                        when {
+                                            entry.isDir -> onOpenFolder(entry.file.path)
+                                            isImage(entry.file.name) -> openImage(entry.file)
+                                            else -> selected = entry
+                                        }
                                     },
                                     // الضغط المطول يفتح القائمة للملفات والمجلدات
                                     onLongClick = { selected = entry },

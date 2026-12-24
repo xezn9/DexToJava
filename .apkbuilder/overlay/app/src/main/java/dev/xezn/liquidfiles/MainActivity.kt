@@ -194,6 +194,8 @@ private fun App(resumes: Int) {
                 viewing = null
             }
         }
+        // آخر شي حتى يطلع فوق المحرر والقائمة
+        PasswordDialog()
     }
     }
 }
