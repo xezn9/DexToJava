@@ -587,10 +587,16 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             val sx = aw / 301f
             val sy = ah / 132f
 
+            // مسار الإغلاق مقاس على الزر العريض، فالدائرة تحتاج ضبط حتى تندمج من وسطها
+            val closingCircle = phase == Phase.Closing && anchor.width < anchor.height * 1.5f
+
             fun mapPill(p: FloatArray): FloatArray {
+                // البرعم الصغير يبقى مدوّر، مو رفيع
+                val q = ((p[2] - p[0] - 70f) / 231f).coerceIn(0f, 1f)
+                val px = if (closingCircle) sy + (sx - sy) * q else sx
                 val cx = acx + ((p[0] + p[2]) / 2f - 366.5f) * sx
                 val cy = acy + ((p[1] + p[3]) / 2f - 222f) * sy
-                val hw = (p[2] - p[0]) * sx / 2f
+                val hw = (p[2] - p[0]) * px / 2f
                 val hh = (p[3] - p[1]) * sy / 2f
                 return floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
             }
@@ -601,9 +607,13 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 fun mix(a: Float, c: Float) = a + (c - a) * k
                 // القطرة تاخذ عرضها الطبيعي بسرعة حتى لو الزر دائرة
                 val grow = ((b[3] - b[1] - 129f) / 110f).coerceIn(0f, 1f)
-                val cx = (b[0] + b[2]) / 2f + mix(acx - 366.5f, anchor.left / u - 24f)
+                // كل ما تصغر القطرة تنسحب لمنتصف الزر الدائري وتضيق ويا عرضه
+                val pull = if (closingCircle) ((b[3] - b[1] - 129f) / 700f).coerceIn(0f, 1f) else 1f
+                val free = (b[0] + b[2]) / 2f + mix(acx - 366.5f, anchor.left / u - 24f)
+                val cx = acx + (free - acx) * pull
                 val cy = (b[1] + b[3]) / 2f + mix(acy - 222f, anchor.top / u - 156f)
-                val hw = (b[2] - b[0]) * (sx + (1f - sx) * grow) / 2f
+                val wide = if (closingCircle) pull else grow
+                val hw = (b[2] - b[0]) * (sx + (1f - sx) * wide) / 2f
                 val hh = (b[3] - b[1]) * (sy + (1f - sy) * grow) / 2f
                 return floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
             }
