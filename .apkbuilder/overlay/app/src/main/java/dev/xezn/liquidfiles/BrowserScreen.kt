@@ -94,6 +94,16 @@ private fun copyToCache(context: Context, file: File, service: IFileService): Fi
     return copy
 }
 
+private fun open(context: Context, file: File) {
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+    }.onFailure { Toast.makeText(context, "لا يوجد تطبيق يفتح هذا الملف", Toast.LENGTH_SHORT).show() }
+}
+
 @Composable
 fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val context = LocalContext.current
