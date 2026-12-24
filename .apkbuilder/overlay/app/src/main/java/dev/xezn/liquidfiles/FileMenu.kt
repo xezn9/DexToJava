@@ -21,11 +21,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -117,6 +124,7 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var renaming by remember { mutableStateOf(false) }
+    var name by remember(file) { mutableStateOf(TextFieldValue(file.name)) }
     var deleting by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
@@ -159,7 +167,10 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
     val edit = if (restricted) emptyList() else listOf(
         Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
         Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
-        Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) { renaming = true },
+        Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) {
+            name = TextFieldValue(file.name, TextRange(file.name.length))
+            renaming = true
+        },
     )
     val danger = if (restricted) emptyList() else listOf(
         Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
@@ -169,7 +180,7 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
         onDismissRequest = onClose,
         sheetState = sheet,
         containerColor = Color(0xFF121214),
-        shape = RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp),
+        shape = RoundedCornerShape(topStart = 64.dp, topEnd = 64.dp),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(70.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
         },
@@ -188,7 +199,7 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
             }
             listOf(main, edit, danger).filter { it.isNotEmpty() }.forEach { group ->
-                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xFF1C1C1E))) {
+                Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
                     group.forEachIndexed { i, action ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = Color(0xFF333336))
                         ActionRow(action, enabled = !busy)
@@ -198,29 +209,44 @@ fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: ()
         }
     }
 
-    if (renaming) {
-        var name by remember { mutableStateOf(file.name) }
-        Prompt("إعادة تسمية", "حفظ", Color(0xFF0A84FF), onCancel = { renaming = false }, onOk = {
-            val target = File(file.parentFile, name.trim())
-            when {
-                name.isBlank() || '/' in name -> toast(context, "اسم غير صالح")
-                target.exists() -> toast(context, "الاسم موجود")
-                file.renameTo(target) -> { renaming = false; onChanged(); dismissThen {} }
-                else -> toast(context, "تعذّرت التسمية")
-            }
-        }) {
-            OutlinedTextField(name, { name = it }, singleLine = true)
+    // النافذتين تبقى بالتركيب دائماً، حتى تشتغل حركة الإغلاق
+    GlasmioAlertDialog(
+        visible = renaming,
+        onDismissRequest = { renaming = false },
+        title = "إعادة تسمية",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("إلغاء", { renaming = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("حفظ", {
+                val newName = name.text.trim()
+                val target = File(file.parentFile, newName)
+                when {
+                    newName.isEmpty() || '/' in newName -> toast(context, "اسم غير صالح")
+                    target.exists() -> toast(context, "الاسم موجود")
+                    file.renameTo(target) -> { renaming = false; onChanged(); dismissThen {} }
+                    else -> toast(context, "تعذّرت التسمية")
+                }
+            }),
+        ),
+    ) {
+        GlasmioAlertFieldGroup {
+            GlasmioAlertTextField(name, { name = it })
         }
     }
-    if (deleting) {
-        Prompt("حذف الملف؟", "حذف", Color(0xFFFF453A), onCancel = { deleting = false }, onOk = {
-            deleting = false
-            if (file.delete()) onChanged() else toast(context, "تعذّر الحذف")
-            dismissThen {}
-        }) {
-            Text("${file.name}\nما يمكن استرجاعه.")
-        }
-    }
+    GlasmioAlertDialog(
+        visible = deleting,
+        onDismissRequest = { deleting = false },
+        title = "حذف الملف؟",
+        // العلامة المخفية تخلي اسم الملف الإنكليزي يصطف لليمين
+        message = "\u200F${file.name}\nما يمكن استرجاعه.",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("إلغاء", { deleting = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("حذف", {
+                deleting = false
+                if (file.delete()) onChanged() else toast(context, "تعذّر الحذف")
+                dismissThen {}
+            }, GlasmioAlertButtonRole.Destructive),
+        ),
+    )
 }
 
 @Composable
@@ -237,22 +263,5 @@ private fun ActionRow(action: Action, enabled: Boolean) {
         ) { Icon(action.icon, null, Modifier.size(21.dp), Color.White) }
         Text(action.title, Modifier.weight(1f).padding(horizontal = 14.dp), color = Color.White, fontSize = 17.sp)
         Icon(Icons.Rounded.ChevronLeft, null, Modifier.size(22.dp), Color(0xFF636366))
-    }
-}
-
-@Composable
-private fun Prompt(
-    title: String, ok: String, okColor: Color,
-    onCancel: () -> Unit, onOk: () -> Unit, content: @Composable () -> Unit,
-) {
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        AlertDialog(
-            onDismissRequest = onCancel,
-            containerColor = Color(0xFF1C1C1E),
-            title = { Text(title) },
-            text = content,
-            confirmButton = { TextButton(onOk) { Text(ok, color = okColor) } },
-            dismissButton = { TextButton(onCancel) { Text("إلغاء", color = Color.White) } },
-        )
     }
 }

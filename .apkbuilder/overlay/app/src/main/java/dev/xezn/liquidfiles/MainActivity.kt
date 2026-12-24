@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -90,6 +91,8 @@ private fun App(resumes: Int) {
     }
     BackHandler(inBrowser) { up() }
 
+    // النوافذ المنبثقة تحتاج هذي حتى تطمس الواجهة اللي وراها
+    GlasmioBackdropProvider(backdrop) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) {
             when {
@@ -172,5 +175,6 @@ private fun App(resumes: Int) {
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
         }
+    }
     }
 }
