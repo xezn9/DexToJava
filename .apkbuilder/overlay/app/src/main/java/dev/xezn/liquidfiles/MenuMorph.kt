@@ -532,7 +532,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 val nb = now.body
                 if (nb == null) {
                     // only the pill is left (settling): a plain, fresh opening
-                    start(Phase.Opening, 0f, null, null)
+                    start(Phase.Opening, FADE_IN, null, null)
                 } else {
                     val to = bestMatch(OPEN_BOX, MIN_REVERSE_T, 0.30f, nb)
                     val p = now.pill
@@ -662,10 +662,11 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 }
             }
 
-            // اللمس: الطبقة تبلع كل الضغطات، وما تسد القائمة إلا إذا كانت مفتوحة بالكامل
+            // اللمس: الطبقة تبلع كل الضغطات اللي برّه الزر أثناء الحركة
             val phaseNow by rememberUpdatedState(phase)
             Box(
-                Modifier.fillMaxSize().pointerInput(u) {
+                Modifier.fillMaxSize().pointerInput(u, anchor.width) {
+                    val slack = 12.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         // لازم تبدي الضغطة والقائمة مكتملة أصلاً
@@ -674,7 +675,12 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                         val pos = down.position
                         val insideCard = pos.x in anchor.left..(anchor.left + 750f * u) &&
                             pos.y in anchor.top..(anchor.top + 1293f * u)
-                        if (up != null && wasOpen && phaseNow == Phase.Open && !insideCard) tap()
+                        // الضغط على مكان الزر يشتغل بأي لحظة ويعكس الحركة، مثل الملف الأصلي
+                        val onButton = pos.x in (anchor.left - slack)..(anchor.left + anchor.width + slack) &&
+                            pos.y in (anchor.top - slack)..(anchor.top + anchor.height + slack)
+                        // أما برّه القائمة فيشتغل بس إذا كانت مكتملة
+                        val outside = wasOpen && phaseNow == Phase.Open && !insideCard
+                        if (up != null && (onButton || outside)) tap()
                     }
                 }
             )
