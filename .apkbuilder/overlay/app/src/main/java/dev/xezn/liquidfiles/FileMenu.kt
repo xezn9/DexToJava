@@ -1,0 +1,258 @@
+package dev.xezn.liquidfiles
+
+import android.content.Context
+import android.content.Intent
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+
+private class Action(val title: String, val icon: ImageVector, val color: Long, val run: () -> Unit)
+
+private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+private fun uriOf(context: Context, file: File) =
+    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+
+private fun install(context: Context, file: File) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uriOf(context, file), "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+    }.onFailure { toast(context, "تعذّر التثبيت") }
+}
+
+/** ملف APK هو بالأصل ملف مضغوط، فـ"فتح" يعرضه بتطبيقات الأرشيف */
+private fun openFile(context: Context, file: File) {
+    if (!file.extension.equals("apk", true)) return open(context, file)
+    runCatching {
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uriOf(context, file), "application/zip")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(view, "فتح بواسطة"))
+    }.onFailure { toast(context, "تعذّر فتح الملف") }
+}
+
+private fun share(context: Context, file: File) {
+    runCatching {
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        val send = Intent(Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uriOf(context, file))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, "مشاركة"))
+    }.onFailure { toast(context, "تعذّرت المشاركة") }
+}
+
+/** ما يكتب فوق ملف موجود: name.zip ثم name (1).zip */
+private fun freeName(file: File, ext: String): File {
+    var out = File(file.parentFile, "${file.nameWithoutExtension}.$ext")
+    var i = 1
+    while (out.exists()) out = File(file.parentFile, "${file.nameWithoutExtension} (${i++}).$ext")
+    return out
+}
+
+private fun compress(file: File, ext: String) {
+    val out = freeName(file, ext)
+    try {
+        if (ext == "zip") {
+            ZipOutputStream(out.outputStream().buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry(file.name))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        } else {
+            SevenZOutputFile(out).use { seven ->
+                seven.putArchiveEntry(seven.createArchiveEntry(file, file.name))
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        seven.write(buffer, 0, n)
+                    }
+                }
+                seven.closeArchiveEntry()
+            }
+        }
+    } catch (e: Throwable) {
+        out.delete()
+        throw e
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FileMenu(file: File, restricted: Boolean, onChanged: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    // ينزل القائمة بحركة، وبعدين ينفذ
+    fun dismissThen(block: () -> Unit) {
+        scope.launch { sheet.hide() }.invokeOnCompletion {
+            onClose()
+            block()
+        }
+    }
+
+    // ملفات Android/data ما تنقرا مباشرة، فننسخها للكاش أولاً
+    fun withReadable(block: (Context, File) -> Unit) {
+        if (!restricted) return dismissThen { block(context, file) }
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { copyToCache(context, file) } }
+                .onSuccess { copy -> dismissThen { block(context, copy) } }
+                .onFailure { toast(context, "تعذّر فتح الملف") }
+        }
+    }
+
+    fun archive(ext: String) {
+        busy = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { compress(file, ext) } }
+                .onSuccess { toast(context, "تم الضغط"); onChanged() }
+                .onFailure { toast(context, "فشل الضغط") }
+            dismissThen {}
+        }
+    }
+
+    val main = buildList {
+        if (file.extension.equals("apk", true)) {
+            add(Action("تثبيت", Icons.Rounded.InstallMobile, 0xFF30C759) { withReadable(::install) })
+        }
+        add(Action("فتح", Icons.Rounded.FileOpen, 0xFF0A84FF) { withReadable(::openFile) })
+        add(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { withReadable(::share) })
+    }
+    // شيزوكو هنا للقراءة فقط
+    val edit = if (restricted) emptyList() else listOf(
+        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
+        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
+        Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) { renaming = true },
+    )
+    val danger = if (restricted) emptyList() else listOf(
+        Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheet,
+        containerColor = Color(0xFF121214),
+        shape = RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp),
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(70.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp), Alignment.Center) { FileIcon(file) }
+                Text(
+                    file.name, Modifier.weight(1f).padding(horizontal = 14.dp),
+                    color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+            }
+            listOf(main, edit, danger).filter { it.isNotEmpty() }.forEach { group ->
+                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xFF1C1C1E))) {
+                    group.forEachIndexed { i, action ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = Color(0xFF333336))
+                        ActionRow(action, enabled = !busy)
+                    }
+                }
+            }
+        }
+    }
+
+    if (renaming) {
+        var name by remember { mutableStateOf(file.name) }
+        Prompt("إعادة تسمية", "حفظ", Color(0xFF0A84FF), onCancel = { renaming = false }, onOk = {
+            val target = File(file.parentFile, name.trim())
+            when {
+                name.isBlank() || '/' in name -> toast(context, "اسم غير صالح")
+                target.exists() -> toast(context, "الاسم موجود")
+                file.renameTo(target) -> { renaming = false; onChanged(); dismissThen {} }
+                else -> toast(context, "تعذّرت التسمية")
+            }
+        }) {
+            OutlinedTextField(name, { name = it }, singleLine = true)
+        }
+    }
+    if (deleting) {
+        Prompt("حذف الملف؟", "حذف", Color(0xFFFF453A), onCancel = { deleting = false }, onOk = {
+            deleting = false
+            if (file.delete()) onChanged() else toast(context, "تعذّر الحذف")
+            dismissThen {}
+        }) {
+            Text("${file.name}\nما يمكن استرجاعه.")
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(action: Action, enabled: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = action.run).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = Color(action.color)
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
+                .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.8f), color))),
+            Alignment.Center,
+        ) { Icon(action.icon, null, Modifier.size(21.dp), Color.White) }
+        Text(action.title, Modifier.weight(1f).padding(horizontal = 14.dp), color = Color.White, fontSize = 17.sp)
+        Icon(Icons.Rounded.ChevronLeft, null, Modifier.size(22.dp), Color(0xFF636366))
+    }
+}
+
+@Composable
+private fun Prompt(
+    title: String, ok: String, okColor: Color,
+    onCancel: () -> Unit, onOk: () -> Unit, content: @Composable () -> Unit,
+) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        AlertDialog(
+            onDismissRequest = onCancel,
+            containerColor = Color(0xFF1C1C1E),
+            title = { Text(title) },
+            text = content,
+            confirmButton = { TextButton(onOk) { Text(ok, color = okColor) } },
+            dismissButton = { TextButton(onCancel) { Text("إلغاء", color = Color.White) } },
+        )
+    }
+}

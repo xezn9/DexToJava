@@ -67,7 +67,7 @@ private fun load(context: Context, path: String): List<Entry> {
 }
 
 /** التطبيقات الثانية ما تكدر تقرا Android/data، فننسخ الملف للكاش ونفتح النسخة */
-private fun copyToCache(context: Context, file: File): File {
+internal fun copyToCache(context: Context, file: File): File {
     val dir = File(context.cacheDir, "shizuku")
     dir.deleteRecursively()
     dir.mkdirs()
@@ -76,7 +76,7 @@ private fun copyToCache(context: Context, file: File): File {
     return copy
 }
 
-private fun open(context: Context, file: File) {
+internal fun open(context: Context, file: File) {
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
     runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
@@ -95,8 +95,11 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val ready = ShizukuAccess.ready
     var error by remember(path) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // الملف المفتوحة قائمته، وعداد لتحديث القائمة بعد أي تغيير
+    var selected by remember(path) { mutableStateOf<File?>(null) }
+    var changes by remember(path) { mutableIntStateOf(0) }
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed, ready) {
+        produceState(cache[path], resumes, allowed, ready, changes) {
             if (allowed && (!restricted || ready)) {
                 runCatching { withContext(Dispatchers.IO) { load(context, path) } }
                     .onSuccess {
@@ -163,18 +166,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                         Row(
                             Modifier.fillMaxWidth()
                                 .clickable {
-                                    when {
-                                        entry.isDir -> onOpenFolder(entry.file.path)
-                                        !restricted -> open(context, entry.file)
-                                        else -> scope.launch {
-                                            Toast.makeText(context, "جاري الفتح…", Toast.LENGTH_SHORT).show()
-                                            runCatching {
-                                                withContext(Dispatchers.IO) { copyToCache(context, entry.file) }
-                                            }.onSuccess { open(context, it) }.onFailure {
-                                                Toast.makeText(context, "تعذّر فتح الملف", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    }
+                                    if (entry.isDir) onOpenFolder(entry.file.path) else selected = entry.file
                                 }
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -193,6 +185,9 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                 }
             }
         }
+        }
+        selected?.let { file ->
+            FileMenu(file, restricted, onChanged = { changes++ }, onClose = { selected = null })
         }
         // العنوان والمسار بين زر الرجوع والزر الثنائي
         Column(

@@ -42,6 +42,9 @@ android {
     androidResources { localeFilters += "ar" }
 }
 dependencies {
+    // ضغط 7z
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
     implementation(project(":glasmio-ui"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.animation:animation")
