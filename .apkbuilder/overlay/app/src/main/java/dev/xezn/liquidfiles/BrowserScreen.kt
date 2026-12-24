@@ -13,11 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -184,7 +181,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                         ) {
                             Box(Modifier.size(52.dp), Alignment.Center) {
                                 if (entry.isDir) FolderIcon(entry.file)
-                                else Icon(Icons.Outlined.InsertDriveFile, null, Modifier.size(36.dp), Gray)
+                                else FileIcon(entry.file)
                             }
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 Text(entry.file.name, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

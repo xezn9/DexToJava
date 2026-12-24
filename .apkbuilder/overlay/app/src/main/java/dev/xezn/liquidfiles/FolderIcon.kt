@@ -47,10 +47,11 @@ fun FolderIcon(folder: File) {
     val parent = folder.parentFile
     // المجلدات داخل Android/data و Android/obb أسماؤها هي أسماء حزم التطبيقات
     val isApp = parent?.name in listOf("data", "obb") && parent?.parentFile == File(storageRoot, "Android")
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
+    // حجم المجلد: صغّر أو كبّر هذا الرقم
+    Box(Modifier.size(44.dp), Alignment.Center) {
         Image(painterResource(R.drawable.folder), null, Modifier.fillMaxSize())
         // أسفل يمين المجلد. absoluteOffset حتى ما تنعكس ويه اتجاه العربي
-        val badge = Modifier.absoluteOffset(x = 10.dp, y = 8.dp).size(18.dp)
+        val badge = Modifier.absoluteOffset(x = 8.5.dp, y = 7.dp).size(15.dp)
         if (isApp) {
             val icon by produceState(appIcons[folder.name], folder.name) {
                 if (value == null) value = withContext(Dispatchers.IO) { loadAppIcon(context, folder.name) }
