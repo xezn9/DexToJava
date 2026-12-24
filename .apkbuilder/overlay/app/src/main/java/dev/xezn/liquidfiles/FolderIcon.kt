@@ -49,8 +49,8 @@ fun FolderIcon(folder: File) {
     val isApp = parent?.name in listOf("data", "obb") && parent?.parentFile == File(storageRoot, "Android")
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Image(painterResource(R.drawable.folder), null, Modifier.fillMaxSize())
-        // نازلة شوي حتى تجي بنص واجهة المجلد
-        val badge = Modifier.offset(y = 3.dp).size(23.dp)
+        // أسفل يمين المجلد. absoluteOffset حتى ما تنعكس ويه اتجاه العربي
+        val badge = Modifier.absoluteOffset(x = 10.dp, y = 8.dp).size(18.dp)
         if (isApp) {
             val icon by produceState(appIcons[folder.name], folder.name) {
                 if (value == null) value = withContext(Dispatchers.IO) { loadAppIcon(context, folder.name) }
