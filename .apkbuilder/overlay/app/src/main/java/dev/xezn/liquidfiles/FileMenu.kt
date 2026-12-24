@@ -56,17 +56,6 @@ private fun install(context: Context, file: File) {
     }.onFailure { toast(context, "تعذّر التثبيت") }
 }
 
-/** ملف APK هو بالأصل ملف مضغوط، فـ"فتح" يعرضه بتطبيقات الأرشيف */
-private fun openFile(context: Context, file: File) {
-    if (!file.extension.equals("apk", true)) return open(context, file)
-    runCatching {
-        val view = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uriOf(context, file), "application/zip")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(view, "فتح بواسطة"))
-    }.onFailure { toast(context, "تعذّر فتح الملف") }
-}
-
 private fun share(context: Context, file: File) {
     runCatching {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
@@ -127,7 +116,8 @@ private fun compress(file: File, ext: String) {
 @Composable
 fun FileMenu(
     file: File, isDir: Boolean, restricted: Boolean,
-    onOpenFolder: () -> Unit, onChanged: () -> Unit, onClose: () -> Unit,
+    onOpenFolder: () -> Unit, onBrowse: () -> Unit, onView: (String, Boolean) -> Unit,
+    onChanged: () -> Unit, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -151,11 +141,22 @@ fun FileMenu(
 
     // ملفات Android/data ما تنقرا مباشرة، فننسخها للكاش أولاً
     fun withReadable(block: (Context, File) -> Unit) {
-        if (!restricted) return dismissThen { block(context, file) }
+        val inside = Archive.isInside(file.path)
+        if (!restricted && !inside) return dismissThen { block(context, file) }
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { copyToCache(context, file) } }
+            runCatching {
+                withContext(Dispatchers.IO) { if (inside) Archive.extract(context, file.path) else copyToCache(context, file) }
+            }
                 .onSuccess { copy -> dismissThen { block(context, copy) } }
                 .onFailure { toast(context, "تعذّر فتح الملف") }
+        }
+    }
+
+    // الأرشيف ينفتح كمجلد، والنص والصورة وHTML داخل التطبيق، والباقي بتطبيق خارجي
+    fun openInside() {
+        if (Archive.isArchive(file.name)) return dismissThen(onBrowse)
+        withReadable { context, readable ->
+            if (canView(readable)) onView(readable.path, readable != file) else open(context, readable)
         }
     }
 
@@ -175,11 +176,12 @@ fun FileMenu(
         if (file.extension.equals("apk", true)) {
             add(Action("تثبيت", Icons.Rounded.InstallMobile, 0xFF30C759) { withReadable(::install) })
         }
-        add(Action("فتح", Icons.Rounded.FileOpen, 0xFF0A84FF) { withReadable(::openFile) })
+        add(Action("فتح", Icons.Rounded.FileOpen, 0xFF0A84FF) { openInside() })
         add(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { withReadable(::share) })
     }
-    // شيزوكو هنا للقراءة فقط
-    val edit = if (restricted) emptyList() else listOf(
+    // شيزوكو وداخل الأرشيف للقراءة فقط
+    val readOnly = restricted || Archive.isInside(file.path)
+    val edit = if (readOnly) emptyList() else listOf(
         Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
         Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
         Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) {
@@ -187,7 +189,7 @@ fun FileMenu(
             renaming = true
         },
     )
-    val danger = if (restricted) emptyList() else listOf(
+    val danger = if (readOnly) emptyList() else listOf(
         Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
     )
 

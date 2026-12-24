@@ -3,10 +3,14 @@ package dev.xezn.liquidfiles
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ImageDecoder
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,6 +74,22 @@ private fun loadApkIcon(context: Context, file: File): ImageBitmap? = runCatchin
     bitmap.asImageBitmap()
 }.getOrNull()
 
+private val thumbnails = LruCache<String, ImageBitmap>(120)
+
+private fun loadThumbnail(context: Context, file: File): ImageBitmap? = runCatching {
+    val source = when {
+        !Archive.isInside(file.path) -> file
+        // استخراج من 7z لكل صورة بطيء، فنبقي الأيقونة العادية
+        ".7z!" in file.path.lowercase() -> return@runCatching null
+        else -> Archive.extract(context, file.path)
+    }
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+        var sample = 1
+        while (minOf(info.size.width, info.size.height) / (sample * 2) >= 128) sample *= 2
+        decoder.setTargetSampleSize(sample)
+    }.asImageBitmap()
+}.getOrNull()
+
 @Composable
 fun FileIcon(file: File) {
     val context = LocalContext.current
@@ -83,6 +103,19 @@ fun FileIcon(file: File) {
         }
         icon?.let {
             Image(it, null, Modifier.size(42.dp))
+            return
+        }
+    }
+    // الصور تعرض مصغرة من الصورة نفسها
+    if (isImage(file.name)) {
+        val key = "${file.path}:${file.lastModified()}"
+        val thumb by produceState(thumbnails[key], key) {
+            if (value == null) {
+                value = withContext(Dispatchers.IO) { loadThumbnail(context, file) }?.also { thumbnails.put(key, it) }
+            }
+        }
+        thumb?.let {
+            Image(it, null, Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             return
         }
     }

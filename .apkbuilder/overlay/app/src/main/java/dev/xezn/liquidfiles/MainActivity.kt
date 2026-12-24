@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(AColor.TRANSPARENT), SystemBarStyle.dark(AColor.TRANSPARENT))
+        // ننظف النسخ المؤقتة من الأرشيفات
+        if (savedInstanceState == null) File(cacheDir, "archive").deleteRecursively()
         ShizukuAccess.start()
         setContent {
             GlasmioTheme(isDark = true) {
@@ -80,6 +82,9 @@ private fun App(resumes: Int) {
     val compact = remember { mutableFloatStateOf(0f) }
     val backdrop = rememberLayerBackdrop()
     val inBrowser = selected == 1 && path != null
+    // الملف المفتوح بالمحرر أو العارض
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingReadOnly by rememberSaveable { mutableStateOf(false) }
 
     // يحفظ مكان التمرير لكل واجهة حتى ترجع لها مثل ما تركتها
     val pages = rememberSaveableStateHolder()
@@ -126,7 +131,14 @@ private fun App(resumes: Int) {
                                     HomeScreen(onPhone = { if (path == page) path = storageRoot.path })
                                 }
                             } else {
-                                BrowserScreen(page, resumes, onOpenFolder = { if (path == page) path = it })
+                                BrowserScreen(
+                                    page, resumes,
+                                    onOpenFolder = { if (path == page) path = it },
+                                    onView = { file, readOnly ->
+                                        viewingReadOnly = readOnly
+                                        viewing = file
+                                    },
+                                )
                             }
                         }
                     }
@@ -174,6 +186,13 @@ private fun App(resumes: Int) {
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
+        }
+        viewing?.let { file ->
+            // المحرر يعالج زر الرجوع بنفسه حتى يسأل عن الحفظ
+            BackHandler { viewing = null }
+            Viewer(file, viewingReadOnly) {
+                viewing = null
+            }
         }
     }
     }

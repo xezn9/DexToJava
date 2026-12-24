@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,12 @@ private fun entry(context: Context, file: File, isDir: Boolean, size: Long, modi
 }
 
 private fun load(context: Context, path: String): List<Entry> {
+    // داخل ملف مضغوط: نعرض كل شي حتى الملفات المخفية
+    if (Archive.isInside(path)) {
+        return Archive.list(context, path)
+            .map { entry(context, File(path, it.name), it.isDir, it.size, it.time) }
+            .sortedWith(compareBy<Entry> { !it.isDir }.thenBy { it.file.name.lowercase() })
+    }
     val all = if (isRestricted(path)) {
         ShizukuAccess.list(path).map { entry(context, File(path, it.name), it.isDir, it.size, it.modified) }
     } else {
@@ -89,7 +96,9 @@ internal fun open(context: Context, file: File) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
+fun BrowserScreen(
+    path: String, resumes: Int, onOpenFolder: (String) -> Unit, onView: (String, Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val allowed = remember(resumes) { Environment.isExternalStorageManager() }
     // null = جاري التحميل
@@ -182,7 +191,12 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
                                 else FileIcon(entry.file)
                             }
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                Text(entry.file.name, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    entry.file.name, Modifier.fillMaxWidth(), color = Color.White, fontSize = 17.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right,
+                                    // اسم مثل 1785.jpg ما ينقلب إلى jpg.1785
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
+                                )
                                 Text(entry.info, color = Gray, fontSize = 13.sp)
                             }
                         }
@@ -196,6 +210,8 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
             FileMenu(
                 item.file, item.isDir, restricted,
                 onOpenFolder = { onOpenFolder(item.file.path) },
+                onBrowse = { onOpenFolder(item.file.path + "!") },
+                onView = onView,
                 onChanged = { changes++ },
                 onClose = { selected = null },
             )
@@ -208,7 +224,7 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                if (path == storageRoot.path) "هاتفي" else File(path).name,
+                if (path == storageRoot.path) "هاتفي" else File(path).name.removeSuffix("!"),
                 color = Color.White, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

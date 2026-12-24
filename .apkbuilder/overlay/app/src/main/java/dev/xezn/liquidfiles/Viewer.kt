@@ -1,0 +1,170 @@
+package dev.xezn.liquidfiles
+
+import android.graphics.ImageDecoder
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val imageTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif")
+
+fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in imageTypes
+
+private fun isHtml(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("html", "htm")
+
+/** نعرف الملف النصي من محتواه مو من صيغته: ما بيه بايت صفري */
+private fun isText(file: File): Boolean = runCatching {
+    file.inputStream().use { input ->
+        val head = ByteArray(8192)
+        val n = input.read(head)
+        n <= 0 || BinaryXml.matches(head.copyOf(n)) || (0 until n).none { head[it] == 0.toByte() }
+    }
+}.getOrDefault(false)
+
+fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file)
+
+/** واجهة العرض: صورة، أو معاينة HTML، أو محرر النصوص */
+@Composable
+fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
+    val file = File(path)
+    var code by remember(path) { mutableStateOf(!isHtml(file.name)) }
+    when {
+        isImage(file.name) -> Page(file.name, onClose) { ImageView(file) }
+        !code -> Page(
+            file.name, onClose,
+            action = {
+                GlasmioIconButton(onClick = { code = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Code, "الكود", tint = Color.White)
+                }
+            },
+        ) { HtmlView(file) }
+        else -> TextEditor(file, readOnly, onClose)
+    }
+}
+
+/** رأس الصفحة: رجوع وعنوان وزر اختياري */
+@Composable
+private fun Page(title: String, onClose: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    val backdrop = rememberLayerBackdrop()
+    GlasmioBackdropProvider(backdrop) {
+        Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) { content() }
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BackButton(visible = true, onClick = onClose, modifier = Modifier.size(48.dp))
+                Text(
+                    title, Modifier.weight(1f).padding(horizontal = 12.dp), color = Color.White,
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                action()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageView(file: File) {
+    var failed by remember(file) { mutableStateOf(false) }
+    val image by produceState<ImageBitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                    // الصور الضخمة نصغرها حتى ما تخلص الذاكرة
+                    var sample = 1
+                    while (maxOf(info.size.width, info.size.height) / sample > 4096) sample *= 2
+                    decoder.setTargetSampleSize(sample)
+                }.asImageBitmap()
+            }.getOrNull()
+        }
+        failed = value == null
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier.fillMaxSize().clipToBounds()
+            // تكبير بإصبعين، وضغطتين ترجعها
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, 8f)
+                    val x = size.width * (scale - 1f) / 2f
+                    val y = size.height * (scale - 1f) / 2f
+                    offset = if (scale == 1f) Offset.Zero
+                    else Offset((offset.x + pan.x * scale).coerceIn(-x, x), (offset.y + pan.y * scale).coerceIn(-y, y))
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = {
+                    scale = if (scale > 1f) 1f else 2.5f
+                    offset = Offset.Zero
+                })
+            },
+        Alignment.Center,
+    ) {
+        image?.let {
+            Image(
+                it, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+                contentScale = ContentScale.Fit,
+            )
+        }
+        if (failed) Text("تعذّر عرض الصورة", color = Gray)
+    }
+}
+
+@Composable
+private fun HtmlView(file: File) {
+    AndroidView(
+        factory = { context ->
+            WebView(context).apply {
+                webViewClient = WebViewClient()
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                loadUrl(android.net.Uri.fromFile(file).toString())
+            }
+        },
+        onRelease = { it.destroy() },
+        // تحت الرأس حتى ما ينغطي أعلى الصفحة
+        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp).navigationBarsPadding(),
+    )
+}
