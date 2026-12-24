@@ -39,6 +39,9 @@ val storageRoot: File = Environment.getExternalStorageDirectory()
 
 private class Entry(val file: File, val isDir: Boolean, val info: String)
 
+// آخر محتوى لكل مجلد، حتى ما تطلع الواجهة فارغة أثناء حركة الرجوع
+private val cache = HashMap<String, List<Entry>>()
+
 private fun load(context: Context, path: String): List<Entry> =
     File(path).listFiles().orEmpty()
         .filterNot { it.name.startsWith(".") }
@@ -66,8 +69,8 @@ fun BrowserScreen(path: String, resumes: Int, onOpenFolder: (String) -> Unit) {
     val allowed = remember(resumes) { Environment.isExternalStorageManager() }
     // null = جاري التحميل
     val entries by key(path) {
-        produceState<List<Entry>?>(null, resumes, allowed) {
-            if (allowed) value = withContext(Dispatchers.IO) { load(context, path) }
+        produceState(cache[path], resumes, allowed) {
+            if (allowed) value = withContext(Dispatchers.IO) { load(context, path) }.also { cache[path] = it }
         }
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)) {

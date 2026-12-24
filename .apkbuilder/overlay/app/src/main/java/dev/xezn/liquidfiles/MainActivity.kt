@@ -7,15 +7,23 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -26,6 +34,9 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import java.io.File
+
+// مدة حركة الانتقال بالملي ثانية: كبّرها حتى تصير أبطأ
+private const val SLIDE_MS = 350
 
 private val tabs = listOf(
     GlasmioTabItem(0, "حديثة", SfSymbol.ClockFilled),
@@ -63,8 +74,12 @@ private fun App(resumes: Int) {
     val backdrop = rememberLayerBackdrop()
     val inBrowser = selected == 1 && path != null
 
+    // يحفظ مكان التمرير لكل واجهة حتى ترجع لها مثل ما تركتها
+    val pages = rememberSaveableStateHolder()
+
     fun up() {
         val current = path ?: return
+        pages.removeState(current)
         path = if (current == storageRoot.path) null else File(current).parent
     }
     BackHandler(inBrowser) { up() }
@@ -74,8 +89,37 @@ private fun App(resumes: Int) {
             when {
                 selected == 0 -> EmptyScreen("حديثة")
                 selected == 2 -> EmptyScreen("الإعدادات")
-                path == null -> HomeScreen(onPhone = { path = storageRoot.path })
-                else -> BrowserScreen(path!!, resumes, onOpenFolder = { path = it })
+                else -> AnimatedContent(
+                    targetState = path,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        // المسار الأطول معناه دخلنا أعمق
+                        val from = initialState?.length ?: 0
+                        val to = targetState?.length ?: 0
+                        val spec = tween<IntOffset>(SLIDE_MS, easing = FastOutSlowInEasing)
+                        val transform = if (to > from) {
+                            // دخول: الجديدة تجي من اليسار فوق القديمة
+                            slideInHorizontally(spec) { -it } togetherWith slideOutHorizontally(spec) { it / 4 }
+                        } else {
+                            // رجوع: الحالية تطلع لليسار وتبين اللي جوّاها
+                            slideInHorizontally(spec) { it / 4 } togetherWith slideOutHorizontally(spec) { -it }
+                        }
+                        transform.apply { targetContentZIndex = to.toFloat() }
+                    },
+                    label = "pages",
+                ) { page ->
+                    pages.SaveableStateProvider(page ?: "home") {
+                        // خلفية معتمة حتى ما تتداخل الواجهتين أثناء الحركة
+                        Box(Modifier.fillMaxSize().background(Color.Black)) {
+                            // الشرط يمنع اللمس على الواجهة الطالعة من تغيير المسار
+                            if (page == null) {
+                                HomeScreen(onPhone = { if (path == page) path = storageRoot.path })
+                            } else {
+                                BrowserScreen(page, resumes, onOpenFolder = { if (path == page) path = it })
+                            }
+                        }
+                    }
+                }
             }
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {

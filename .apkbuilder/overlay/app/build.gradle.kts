@@ -44,5 +44,6 @@ android {
 dependencies {
     implementation(project(":glasmio-ui"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material:material-icons-extended")
 }
