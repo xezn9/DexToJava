@@ -62,23 +62,47 @@ jobs:
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
       - name: Find and unzip project
+        shell: bash
         run: |
+          is_project() {
+            [ -f "$1/app/build.gradle.kts" ] && grep -q 'dev.xezn.liquidfiles' "$1/app/build.gradle.kts"
+          }
+          find_in() {
+            while IFS= read -r s; do
+              if is_project "$(dirname "$s")"; then dirname "$s"; return; fi
+            done < <(find "$1" -name settings.gradle.kts -not -path '*/.git/*')
+          }
           project=""
-          # أحدث zip مرفوع أولاً
+          n=0
+          seen=""
+          # كل ملف مضغوط (مهما كان اسمه)، الأحدث رفعاً أولاً
           while IFS= read -r z; do
-            rm -rf "$RUNNER_TEMP/src" && mkdir -p "$RUNNER_TEMP/src"
-            unzip -oq "$z" -d "$RUNNER_TEMP/src" || continue
-            f=$(grep -rl --include=settings.gradle.kts 'glasmio-ui' "$RUNNER_TEMP/src" | head -1)
-            if [ -n "$f" ] && grep -q 'dev.xezn.liquidfiles' "$(dirname "$f")/app/build.gradle.kts"; then
-              project=$(dirname "$f")
-              echo "Using: $z"
-              break
-            fi
-          done < <(git -c core.quotepath=false ls-files '*.zip' | while IFS= read -r z; do
-            echo "$(git log -1 --format=%ct -- "$z") $z"
+            unzip -tqq "$z" >/dev/null 2>&1 || [[ "${z,,}" == *.zip ]] || continue
+            n=$((n+1)); out="$RUNNER_TEMP/src$n"; mkdir -p "$out"
+            unzip -oq "$z" -d "$out" || echo "unzip warning: $z"
+            # zip داخل zip
+            while IFS= read -r inner; do
+              unzip -oq "$inner" -d "${inner}.d" || true
+            done < <(find "$out" -iname '*.zip')
+            project=$(find_in "$out")
+            if [ -n "$project" ]; then echo "Using zip: $z"; break; fi
+            seen="$seen [$z]"
+          done < <(find . -type f -not -path './.git/*' -not -iname '*.jar' -not -iname '*.apk' | while IFS= read -r f; do
+            case "${f,,}" in
+              *.zip) ;;
+              *) [ "$(head -c 2 "$f" | tr -d '\0')" = "PK" ] || continue ;;
+            esac
+            echo "$(git log -1 --format=%ct -- "$f") $f"
           done | sort -rn | cut -d' ' -f2-)
+          # احتياط: المشروع مرفوع مفكوك
           if [ -z "$project" ]; then
-            echo "::error::No LiquidFiles zip found in the repository"; git ls-files; exit 1
+            project=$(find_in "$GITHUB_WORKSPACE")
+            [ -n "$project" ] && echo "Using extracted project: $project"
+          fi
+          if [ -z "$project" ]; then
+            files=$(git -c core.quotepath=false ls-files | head -30 | tr '\n' ' ')
+            echo "::error::No LiquidFiles project. Zips without it:${seen:- none}. Repo files: ${files}"
+            exit 1
           fi
           echo "PROJECT_DIR=$project" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
