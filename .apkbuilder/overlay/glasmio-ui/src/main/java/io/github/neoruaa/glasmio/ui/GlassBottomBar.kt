@@ -1461,6 +1461,10 @@ private fun NavigationTabLayout(
 /** من 1 (الأسماء ظاهرة) إلى 0 (مخفية). يُقرأ أثناء القياس والرسم فقط. */
 val LocalNavigationLabelVisibility = androidx.compose.runtime.staticCompositionLocalOf<(() -> Float)?> { null }
 
+/** يبلّغ مكان مركز أيقونة (label = false) أو اسم (label = true) كل تبويب بالنسبة للجذر. */
+val LocalNavigationContentPosition =
+    androidx.compose.runtime.staticCompositionLocalOf<((Any?, Boolean, androidx.compose.ui.geometry.Offset) -> Unit)?> { null }
+
 @Composable
 private fun <T> NavigationTabContent(
     item: GlasmioTabItem<T>,
@@ -1479,6 +1483,13 @@ private fun <T> NavigationTabContent(
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val visibility = LocalNavigationLabelVisibility.current
     val baseLabelAlpha = labelAlpha
+    val report = LocalNavigationContentPosition.current
+    fun Modifier.reportCenter(label: Boolean): Modifier =
+        if (report == null || selectedContentSource || rasterizeBeforeScale) this
+        else onGloballyPositioned {
+            val center = androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
+            report(item.key, label, it.localToRoot(center))
+        }
     @Suppress("NAME_SHADOWING")
     val labelAlpha: (() -> Float)? = if (visibility == null || isHorizontal) baseLabelAlpha
         else ({ (baseLabelAlpha?.invoke() ?: 1f) * visibility() })
@@ -1497,6 +1508,7 @@ private fun <T> NavigationTabContent(
                 else if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
                 else Modifier.padding(top = 3.dp),
             )
+            .reportCenter(label = false)
             .then(
                 if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
                     onIconBoundsChanged(it.boundsInWindow())
@@ -1540,6 +1552,7 @@ private fun <T> NavigationTabContent(
                 },
             )
             .then(if (isHorizontal) Modifier else Modifier.padding(top = 1.dp, bottom = 4.dp))
+            .reportCenter(label = true)
             .then(
                 if (labelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
                     Modifier.graphicsLayer {

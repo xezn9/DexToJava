@@ -10,6 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
+import io.github.neoruaa.glasmio.ui.LocalNavigationContentPosition
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -23,6 +27,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -58,6 +63,15 @@ fun LiquidSearchBar(
     var measured by remember { mutableStateOf(false) }
     val signal = remember { Channel<Unit>(Channel.CONFLATED) }
     val merged by rememberUpdatedState(onMerged)
+    // الأماكن الحقيقية للأيقونات والأسماء داخل الشريط (بالبكسل)
+    val iconCenters = remember { mutableStateMapOf<Any?, Offset>() }
+    val labelCenters = remember { mutableStateMapOf<Any?, Offset>() }
+    val report = remember<(Any?, Boolean, Offset) -> Unit> {
+        { key: Any?, label: Boolean, center: Offset ->
+            // نحدّثها فقط والشريط بمكانه
+            if (morph.expand < .01f) (if (label) labelCenters else iconCenters)[key] = center
+        }
+    }
 
     fun publish() {
         if (!measured) return
@@ -146,7 +160,11 @@ fun LiquidSearchBar(
                         alpha = 1f - smooth(morph.expand / .08f)
                     },
             ) {
-                CompositionLocalProvider(LocalGlasmioNavigationPlatterHost provides host, content = bar)
+                CompositionLocalProvider(
+                    LocalGlasmioNavigationPlatterHost provides host,
+                    LocalNavigationContentPosition provides report,
+                    content = bar,
+                )
             }
         }
 
@@ -162,6 +180,8 @@ fun LiquidSearchBar(
                     count = items.size,
                     selected = item.key == selectedKey,
                     color = if (item.key == selectedKey) colors.accent else idleColor,
+                    iconHome = iconCenters[item.key],
+                    labelHome = labelCenters[item.key],
                     morph = morph,
                     tick = { tick },
                     originX = originX,
@@ -214,74 +234,69 @@ private fun BoxScope.LeavingTab(
     count: Int,
     selected: Boolean,
     color: Color,
+    iconHome: Offset?,
+    labelHome: Offset?,
     morph: SearchMorph,
     tick: () -> Int,
     originX: Float,
     originY: Float,
     rtl: Boolean,
 ) {
+    if (iconHome == null || labelHome == null) return
     val density = LocalDensity.current
     // الأبعد عن الزر يختفي أولاً
     fun gone() = smooth((morph.expand - (count - 1 - index) * .14f) / .5f)
-    fun moved() = morph.expand
     val blur by remember(morph, index) { derivedStateOf { tick(); 12f * gone() } }
 
-    Column(
-        Modifier
-            .align(AbsoluteAlignment.TopLeft)
-            .layout { measurable, _ ->
-                tick()
-                val d = density.density
-                val w = (72 * d).roundToInt()
-                val h = (morph.height * d).roundToInt()
-                val placeable = measurable.measure(Constraints.fixed(w, h))
-                val home = (index + .5f) * morph.splitWidth / count
-                val center = if (selected) {
-                    home + (morph.height / 2f - home) * moved()
-                } else {
-                    // موقعها يتقلص بنفس نسبة الشريط، فتتحرك وياه بحركة وحدة
-                    home * (morph.aEnd.value / morph.splitWidth)
-                }
-                val x = if (rtl) originX + morph.width - center else originX + center
-                layout(w, h) {
-                    placeable.place(
-                        (x * d).roundToInt() - w / 2,
-                        ((originY - morph.height / 2f) * d).roundToInt(),
-                    )
-                }
+    // الارتفاع ثابت للكل، وبس المختارة تنزل باتجاه واحد لمركز الزر
+    fun Modifier.ride(home: Offset, toButton: Boolean) = align(AbsoluteAlignment.TopLeft)
+        .layout { measurable, _ ->
+            tick()
+            val d = density.density
+            val placeable = measurable.measure(Constraints())
+            val barStart = if (rtl) originX + morph.width else originX
+            val direction = if (rtl) -1f else 1f
+            val from = (home.x / d - barStart) * direction
+            val along = if (selected) from + (morph.height / 2f - from) * morph.expand
+                else from * (morph.aEnd.value / morph.splitWidth)
+            val x = (barStart + along * direction) * d
+            val y = if (toButton) home.y + (originY * d - home.y) * morph.expand else home.y
+            layout(placeable.width, placeable.height) {
+                placeable.place(
+                    (x - placeable.width / 2f).roundToInt(),
+                    (y - placeable.height / 2f).roundToInt(),
+                )
             }
-            .graphicsLayer {
-                tick()
-                val g = if (selected) 0f else gone()
-                alpha = smooth(morph.expand / .08f) * (1f - g)
-            }
-            .then(
-                if (selected) Modifier
-                else Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded),
-            ),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        SfIcon(
-            item.symbol, null,
-            modifier = Modifier.graphicsLayer {
-                tick()
-                if (selected) {
-                    translationY = 8.dp.toPx() * moved()
-                }
-            },
-            tint = color,
-            size = 26.dp,
+        }
+        .graphicsLayer {
+            tick()
+            alpha = smooth(morph.expand / .08f) * (1f - if (selected) 0f else gone())
+        }
+        .then(
+            if (selected) Modifier
+            else Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded),
         )
-        Text(
-            item.label,
-            color = color,
-            fontSize = 11.sp,
-            maxLines = 1,
-            modifier = Modifier.graphicsLayer {
-                tick()
-                if (selected) alpha = 1f - smooth(morph.expand / .4f)
-            },
-        )
-    }
+
+    // نفس إعدادات أيقونة الشريط الأصلية حتى ما يتغير شكلها
+    SfIcon(
+        item.symbol, null,
+        modifier = Modifier.ride(iconHome, toButton = selected),
+        tint = color,
+        size = CompactBottomControlIconSize,
+        fontSize = 16.sp,
+        weight = FontWeight.Medium,
+        fontFeatureSettings = "'ss16' 1",
+        fitGlyphToBounds = false,
+    )
+    Text(
+        item.label,
+        color = color,
+        style = IosTypography.caption.copy(fontSize = 10.sp, lineHeight = 12.sp),
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = Modifier.ride(labelHome, toButton = false).graphicsLayer {
+            tick()
+            if (selected) alpha = 1f - smooth(morph.expand / .4f)
+        },
+    )
 }
