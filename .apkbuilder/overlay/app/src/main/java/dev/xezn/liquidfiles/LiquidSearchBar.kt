@@ -1,8 +1,10 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
@@ -38,6 +40,7 @@ import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationPlatterHost
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** الشريط مع قطرة البحث. [split] = القطرة منفصلة، و[onMerged] تُستدعى بعد ما ترجع وتلتحم. */
 @Composable
@@ -173,6 +176,17 @@ fun LiquidSearchBar(
         val leaving by remember { derivedStateOf { tick; morph.expand > .001f } }
         if (measured && leaving) {
             val idleColor = if (material.isDark) Color.White else Color.Black
+            // المؤشر ينرسم قبل الأيقونات حتى يبقى خلفها
+            LeavingIndicator(
+                count = items.size,
+                iconHome = iconCenters[selectedKey],
+                color = if (material.isDark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .10f),
+                morph = morph,
+                tick = { tick },
+                originX = originX,
+                originY = originY,
+                rtl = rtl,
+            )
             items.forEachIndexed { index, item ->
                 LeavingTab(
                     item = item,
@@ -298,5 +312,55 @@ private fun BoxScope.LeavingTab(
             tick()
             if (selected) alpha = 1f - smooth(morph.expand / .4f)
         },
+    )
+}
+
+/**
+ * المؤشر أثناء تكبير الشريط: يظهر من نقطة صغيرة خلف الأيقونة المختارة، يتمدد مع ارتداد خفيف
+ * ويمشي وياها لمكانه، وبعدها يستلم المؤشر الأصلي. وعند التقلص تنعكس الحركة.
+ */
+@Composable
+private fun BoxScope.LeavingIndicator(
+    count: Int,
+    iconHome: Offset?,
+    color: Color,
+    morph: SearchMorph,
+    tick: () -> Int,
+    originX: Float,
+    originY: Float,
+    rtl: Boolean,
+) {
+    if (iconHome == null) return
+    val density = LocalDensity.current
+    // يبدأ الظهور من أول التكبير ويكتمل قبل ما يوصل الشريط
+    fun reveal() = smooth((.85f - morph.expand) / .7f)
+
+    Box(
+        Modifier.align(AbsoluteAlignment.TopLeft)
+            .layout { measurable, _ ->
+                tick()
+                val d = density.density
+                val t = reveal()
+                val grow = t + sin(t * Math.PI.toFloat()) * .12f
+                val inset = 4f
+                val fullW = (morph.splitWidth - inset * 2f) / count
+                val fullH = morph.height - inset * 2f
+                val dot = fullH * .4f
+                val w = ((dot + (fullW - dot) * grow) * d).roundToInt().coerceAtLeast(0)
+                val h = ((dot + (fullH - dot) * grow) * d).roundToInt().coerceAtLeast(0)
+                val barStart = if (rtl) originX + morph.width else originX
+                val direction = if (rtl) -1f else 1f
+                val from = (iconHome.x / d - barStart) * direction
+                val x = barStart + (from + (morph.height / 2f - from) * morph.expand) * direction
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) {
+                    placeable.place((x * d - w / 2f).roundToInt(), (originY * d - h / 2f).roundToInt())
+                }
+            }
+            .graphicsLayer {
+                tick()
+                alpha = reveal() * smooth(morph.expand / .08f)
+            }
+            .background(color, CircleShape),
     )
 }
