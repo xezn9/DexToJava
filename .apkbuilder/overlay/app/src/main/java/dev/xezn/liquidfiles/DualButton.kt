@@ -12,7 +12,11 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -24,7 +28,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import kotlin.math.roundToInt
 
 /** مكان الزر الثنائي بالبكسل (من يسار وأعلى الشاشة) */
@@ -104,7 +107,7 @@ fun DrawScope.drawDualContent(
     val gap = 6.dp.toPx() * k
     val dotX = left + width / 2f + (width * 0.232f - width / 2f) * p
     for (i in -1..1) drawCircle(Color.White.copy(alpha = alpha), r, Offset(dotX, cy + i * gap))
-    drawDoc(doc, left + width * 0.778f, cy, k, alpha)
+    if (p > 0f) drawDoc(doc, left + width * 0.778f, cy, k, alpha)
 }
 
 private fun DrawScope.drawDoc(doc: ImageBitmap, cx: Float, cy: Float, k: Float, alpha: Float) {
@@ -144,40 +147,41 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
 
     val v = value
     val click by rememberUpdatedState(onClick)
+    // سمك الحافة بنفس حساب طبقة الحركة
+    val unit = LocalWindowInfo.current.containerSize.width / 1080f
     val extra: Dp = DUAL_WIDTH - DUAL_HEIGHT
     val height = DUAL_HEIGHT * v[TALL]
     val width = (DUAL_HEIGHT + extra * v[WIDE] - extra * v[LEFT]).coerceAtLeast(height)
     val doc = ImageBitmap.imageResource(R.drawable.doc_list)
 
+    // ينرسم بنفس رسمة MenuMorph (لون + حافة)، حتى ما يتغير شكله وقت التبديل
     Box(
         modifier
             .absoluteOffset(x = extra * v[LEFT], y = (DUAL_HEIGHT - height) / 2)
-            .alpha(if (hidden) 0f else 1f),
+            .alpha(if (hidden) 0f else 1f)
+            .requiredSize(width, height)
+            .semantics { contentDescription = "المزيد" }
+            .pointerInput(Unit) { detectTapGestures { click() } },
     ) {
-        GlasmioIconButton(
-            onClick = {},
-            modifier = Modifier.requiredSize(width, height).semantics { contentDescription = "المزيد" },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val p = v[WIDE].coerceIn(0f, 1f)
-                val r = 2.dp.toPx()
-                val gap = 6.dp.toPx()
-                val x = size.width / 2f + (DUAL_WIDTH.toPx() * 0.232f - size.width / 2f) * p
-                for (i in -1..1) drawCircle(Color.White, r, Offset(x, center.y + i * gap))
-            }
-            // الأيقونة وحدها تتموّه وتظهر
-            Canvas(Modifier.fillMaxSize().blur((v[BLUR] / 3f).coerceAtLeast(0f).dp, BlurredEdgeTreatment.Unbounded)) {
-                if (v[ALPHA] > 0.01f) {
-                    drawDoc(doc, size.width - DUAL_WIDTH.toPx() * 0.222f, center.y, v[SCALE], v[ALPHA])
-                }
-            }
-        }
-        // بالوضع الثنائي اللمس يروح لهاي الطبقة، فما يطلع وميض الضغط مال الزجاج
-        if (expanded) {
-            Box(
-                Modifier.requiredSize(width, height)
-                    .pointerInput(Unit) { detectTapGestures { click() } },
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = CornerRadius(size.minDimension / 2f)
+            drawRoundRect(Color(31f / 255f, 31f / 255f, 31f / 255f), cornerRadius = radius)
+            drawRoundRect(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f)),
+                    startY = 0f, endY = size.height,
+                ),
+                cornerRadius = radius, style = Stroke(2.5f * unit),
             )
+            val p = v[WIDE].coerceIn(0f, 1f)
+            val x = size.width / 2f + (DUAL_WIDTH.toPx() * 0.232f - size.width / 2f) * p
+            for (i in -1..1) drawCircle(Color.White, 2.dp.toPx(), Offset(x, center.y + i * 6.dp.toPx()))
+        }
+        // الأيقونة وحدها تتموّه وتظهر
+        Canvas(Modifier.fillMaxSize().blur((v[BLUR] / 3f).coerceAtLeast(0f).dp, BlurredEdgeTreatment.Unbounded)) {
+            if (v[ALPHA] > 0.01f) {
+                drawDoc(doc, size.width - DUAL_WIDTH.toPx() * 0.222f, center.y, v[SCALE], v[ALPHA])
+            }
         }
     }
 }

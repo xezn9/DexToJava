@@ -506,14 +506,8 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
             val ms = ((total - t0) * 1000f * SLOW).toInt()
             if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
-            if (newPhase == Phase.Closing) {
-                // نرجّع الزر الأصلي ونبقي الطبقة فوقه فريمين، حتى ما يصير فريم فارغ
-                onActive(false)
-                repeat(2) { withFrameNanos { } }
-                phase = Phase.Closed
-            } else {
-                phase = Phase.Open
-            }
+            phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
+            if (newPhase == Phase.Closing) onActive(false)   // يرجع الزر بنفس الفريم
             residual = null
             ghost = null
         }
@@ -589,10 +583,12 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             fun mapBody(b: FloatArray): FloatArray {
                 val k = ((b[3] - b[1] - 129f) / (1293f - 129f)).coerceIn(0f, 1f)
                 fun mix(a: Float, c: Float) = a + (c - a) * k
+                // القطرة تاخذ عرضها الطبيعي بسرعة حتى لو الزر دائرة
+                val grow = ((b[3] - b[1] - 129f) / 110f).coerceIn(0f, 1f)
                 val cx = (b[0] + b[2]) / 2f + mix(acx - 366.5f, anchor.left / u - 24f)
                 val cy = (b[1] + b[3]) / 2f + mix(acy - 222f, anchor.top / u - 156f)
-                val hw = (b[2] - b[0]) * mix(sx, 1f) / 2f
-                val hh = (b[3] - b[1]) * mix(sy, 1f) / 2f
+                val hw = (b[2] - b[0]) * (sx + (1f - sx) * grow) / 2f
+                val hh = (b[3] - b[1]) * (sy + (1f - sy) * grow) / 2f
                 return floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
             }
 
@@ -628,7 +624,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     val cy = (pill[1] + pill[3]) / 2f * u
                     drawDualContent(
                         doc, cx - anchor.width * k / 2f, cy, anchor.width * k, k,
-                        progress = 1f, alpha = fr.pillContent * fr.pillAlpha,
+                        progress = if (anchor.width > anchor.height * 1.5f) 1f else 0f, alpha = fr.pillContent * fr.pillAlpha,
                     )
                 }
                 // الحافة الزجاجية

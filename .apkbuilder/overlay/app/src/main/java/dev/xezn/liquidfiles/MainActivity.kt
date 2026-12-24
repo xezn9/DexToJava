@@ -115,7 +115,8 @@ private fun App(resumes: Int) {
             val density = LocalDensity.current
             val statusTop = WindowInsets.statusBars.getTop(density)
             val anchor = with(density) {
-                DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), DUAL_WIDTH.toPx(), DUAL_HEIGHT.toPx())
+                val width = if (inBrowser) DUAL_WIDTH else DUAL_HEIGHT
+                DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
         }
