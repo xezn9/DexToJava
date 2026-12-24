@@ -17,7 +17,7 @@ class Edge {
 
     fun snap(v: Float) { value = v; target = v; velocity = 0f }
 
-    fun go(to: Float, k: Float, d: Float) { target = to; stiffness = k; damping = d }
+    fun go(to: Float, k: Float, d: Float) { target = to; stiffness = k * 2.25f; damping = d }
 
     fun step(dt: Float) {
         var left = dt
@@ -102,7 +102,7 @@ class SearchMorph {
     val expand get() = ((splitWidth - aEnd.value) / max(1f, splitWidth - height)).coerceIn(0f, 1f)
 
     /** التصاق السائل: يظهر أثناء الحركة ويختفي بالسكون. */
-    fun smoothness(): Float = if (idle) 0f else 44f * smooth(edges.maxOf { abs(it.velocity) } / 320f)
+    fun smoothness(): Float = if (idle) 0f else 44f * smooth(edges.maxOf { abs(it.velocity) } / 480f)
 
     /** السمك ثابت دائماً: التمطط يأتي من اختلاف سرعة الطرفين والخيط اللزج بين الشكلين. */
     fun blobs(originX: Float, originY: Float, rtl: Boolean): List<Blob> =

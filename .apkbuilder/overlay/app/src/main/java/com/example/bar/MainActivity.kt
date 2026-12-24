@@ -70,7 +70,7 @@ private fun BarScreen() {
     val scope = rememberCoroutineScope()
     val shrink = animateFloatAsState(
         if (small && !dropped && !searching) 1f else 0f,
-        spring(dampingRatio = .7f, stiffness = 260f),
+        spring(dampingRatio = .8f, stiffness = 520f),
         label = "bar shrink",
     )
     val labels = remember { { (1f - shrink.value).coerceIn(0f, 1f) } }
@@ -95,7 +95,7 @@ private fun BarScreen() {
         scope.launch {
             if (small) {
                 small = false
-                delay(250)
+                delay(180)
             }
             action()
         }

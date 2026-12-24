@@ -204,7 +204,7 @@ fun LiquidSearchBar(
 }
 
 /**
- * نسخة من التبويب تظهر أثناء الإغلاق: الأيقونات تغبّش وتصغر وتنسحب واحدة ورا الثانية،
+ * نسخة من التبويب تظهر أثناء الإغلاق: الأيقونات تتحرك مع حافة الشريط من أول لحظة وتغبّش وتختفي،
  * والأيقونة المختارة تنزلق لمكان الزر الدائري. وبالرجوع تنعكس الحركة.
  */
 @Composable
@@ -223,7 +223,7 @@ private fun BoxScope.LeavingTab(
     val density = LocalDensity.current
     // الأبعد عن الزر يختفي أولاً
     fun gone() = smooth((morph.expand - (count - 1 - index) * .14f) / .5f)
-    fun moved() = smooth(morph.expand)
+    fun moved() = morph.expand
     val blur by remember(morph, index) { derivedStateOf { tick(); 12f * gone() } }
 
     Column(
@@ -239,7 +239,8 @@ private fun BoxScope.LeavingTab(
                 val center = if (selected) {
                     home + (morph.height / 2f - home) * moved()
                 } else {
-                    minOf(home - 26f * gone(), morph.aEnd.value - 24f)
+                    // موقعها يتقلص بنفس نسبة الشريط، فتتحرك وياه بحركة وحدة
+                    home * (morph.aEnd.value / morph.splitWidth)
                 }
                 val x = if (rtl) originX + morph.width - center else originX + center
                 layout(w, h) {
@@ -253,8 +254,6 @@ private fun BoxScope.LeavingTab(
                 tick()
                 val g = if (selected) 0f else gone()
                 alpha = smooth(morph.expand / .08f) * (1f - g)
-                scaleX = 1f - .5f * g
-                scaleY = 1f - .5f * g
             }
             .then(
                 if (selected) Modifier
@@ -269,8 +268,6 @@ private fun BoxScope.LeavingTab(
                 tick()
                 if (selected) {
                     translationY = 8.dp.toPx() * moved()
-                    scaleX = 1f + .12f * moved()
-                    scaleY = scaleX
                 }
             },
             tint = color,
