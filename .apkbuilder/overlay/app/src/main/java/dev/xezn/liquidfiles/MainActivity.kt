@@ -9,15 +9,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -26,7 +23,6 @@ import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import java.io.File
@@ -103,11 +99,25 @@ private fun App(resumes: Int) {
                 )
             }
             val corner = Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp).size(48.dp)
-            // زر النقاط الثلاث: يسار الشاشة (شكل فقط)
-            GlasmioIconButton(onClick = {}, modifier = Modifier.align(Alignment.TopEnd).then(corner)) {
-                Icon(Icons.Rounded.MoreVert, "المزيد", tint = Color.White)
-            }
+            // زر النقاط الثلاث: يسار الشاشة، يصير ثنائي داخل "هاتفي"
+            var openRequest by remember { mutableIntStateOf(0) }
+            var menuActive by remember { mutableStateOf(false) }
+            DualButton(
+                expanded = inBrowser,
+                hidden = menuActive,
+                onClick = { openRequest++ },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            )
             BackButton(visible = inBrowser, onClick = ::up, modifier = Modifier.align(Alignment.TopStart).then(corner))
+
+            // آخر شي حتى تطلع القائمة فوق الكل
+            val density = LocalDensity.current
+            val statusTop = WindowInsets.statusBars.getTop(density)
+            val anchor = with(density) {
+                DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), DUAL_WIDTH.toPx(), DUAL_HEIGHT.toPx())
+            }
+            MenuMorph(anchor, openRequest) { menuActive = it }
         }
     }
 }
