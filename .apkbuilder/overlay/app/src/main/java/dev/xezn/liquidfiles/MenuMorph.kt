@@ -8,7 +8,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,6 +38,8 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------------------
 // Timeline constants (seconds)
 // ---------------------------------------------------------------------------
+private const val FADE_IN = 0.05f      // ظهور طبقة الحركة فوق الزر
+private const val FADE_OUT_AT = 0.45f  // بداية رجوع الزر الزجاجي بالإغلاق
 private const val OPEN_T = 0.80f   // press -> fully settled
 private const val CLOSE_T = 0.60f  // close start -> pill settled
 
@@ -502,12 +506,10 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             residual = res
             ghost = gh
             phase = newPhase
-            onActive(true)                         // يختفي الزر الأصلي بنفس الفريم
             val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
             val ms = ((total - t0) * 1000f * SLOW).toInt()
             if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
             phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
-            if (newPhase == Phase.Closing) onActive(false)   // يرجع الزر بنفس الفريم
             residual = null
             ghost = null
         }
@@ -553,8 +555,23 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
         }
     }
     val active = phase != Phase.Closed
+    // الزر الزجاجي وطبقة الحركة يتبدلون بتلاشي ناعم، حتى ما يبين فرق الشكل
+    val now = clock.value
+    val buttonHidden = when (phase) {
+        Phase.Closed -> false
+        Phase.Opening -> now >= FADE_IN
+        Phase.Open -> true
+        Phase.Closing -> now < FADE_OUT_AT
+    }
+    val layerAlpha = when (phase) {
+        Phase.Opening -> (now / FADE_IN).coerceIn(0f, 1f)
+        Phase.Closing -> 1f - ((now - FADE_OUT_AT) / (CLOSE_T - FADE_OUT_AT)).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    SideEffect { onActive(buttonHidden) }
     if (!active) return
-    BackHandler { tap() }
+    // أثناء الحركة ما يصير شي؛ الإغلاق بس بعد ما تكتمل
+    BackHandler { if (phase == Phase.Open) tap() }
 
     val doc = ImageBitmap.imageResource(R.drawable.doc_list)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -599,6 +616,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
             Canvas(
                 Modifier.fillMaxSize().graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
+                    alpha = layerAlpha
                     if (fr.goo) renderEffect = goo
                 }
             ) {
@@ -616,7 +634,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 }
             }
 
-            Canvas(Modifier.fillMaxSize()) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = layerAlpha }) {
                 // النقاط والأيقونة
                 if (pill != null && fr.pillContent > 0.01f) {
                     val k = if (fr.iconFixed) 0.7f + 0.3f * fr.pillContent else (pill[2] - pill[0]) / aw
@@ -644,16 +662,20 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 }
             }
 
-            // اللمس: أي مكان خارج القائمة يسدها، ويكدر يعكس الحركة بالنص
+            // اللمس: الطبقة تبلع كل الضغطات، وما تسد القائمة إلا إذا كانت مفتوحة بالكامل
             val phaseNow by rememberUpdatedState(phase)
             Box(
                 Modifier.fillMaxSize().pointerInput(u) {
-                    detectTapGestures(onPress = { pos ->
-                        val insideCard = phaseNow == Phase.Open &&
-                            pos.x in anchor.left..(anchor.left + 750f * u) &&
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        // لازم تبدي الضغطة والقائمة مكتملة أصلاً
+                        val wasOpen = phaseNow == Phase.Open
+                        val up = waitForUpOrCancellation()
+                        val pos = down.position
+                        val insideCard = pos.x in anchor.left..(anchor.left + 750f * u) &&
                             pos.y in anchor.top..(anchor.top + 1293f * u)
-                        if (!insideCard) tap()
-                    })
+                        if (up != null && wasOpen && phaseNow == Phase.Open && !insideCard) tap()
+                    }
                 }
             )
         }
