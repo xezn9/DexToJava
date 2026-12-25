@@ -2,6 +2,7 @@ package dev.xezn.liquidfiles
 
 import android.content.Context
 import android.content.res.Resources
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -9,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 
 private const val Z = "\u200B" // حتى نعرف ضغطة المسح بأول السطر
+private const val MIN_SPIN_MS = 600L // أقل مدة لدائرة التحميل
 
 /** محتوى الملف كأسطر، يبقى محفوظ لما تتنقل بين الكود والاستعراض */
 class CodeState {
@@ -213,7 +217,12 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
     }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val char = remember(density) { measurer.measure("0000000000", codeStyle).size.width / 10f }
+    // التكبير والتصغير بإصبعين، ويبقى محفوظ للمرة الجاية
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("code", Context.MODE_PRIVATE) }
+    var zoom by remember { mutableFloatStateOf(prefs.getFloat("zoom", 1f)) }
+    val style = codeStyle.copy(fontSize = codeStyle.fontSize * zoom, lineHeight = codeStyle.lineHeight * zoom)
+    val char = remember(density, zoom) { measurer.measure("0000000000", style).size.width / 10f }
     val longest by remember(state) { derivedStateOf { state.lines.maxOfOrNull { it.length + 3 * it.count { c -> c == '\t' } } ?: 0 } }
     val gutter = with(density) { (char * (state.lines.size.toString().length + 2)).toDp() }
     val side = rememberScrollState()
@@ -225,8 +234,26 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(Modifier.fillMaxSize().horizontalScroll(side)) {
-            val screen = with(density) { androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels.toDp() }
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var pinching = false
+                    do {
+                        // Initial حتى ناخذ الإصبعين قبل التمرير والتحديد
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            pinching = true
+                            zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 3f)
+                        }
+                        // بعد ما يبدأ التكبير ما نخلي الإصبع الباقي يمرر أو يفتح الكتابة
+                        if (pinching) event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                    if (pinching) prefs.edit().putFloat("zoom", zoom).apply()
+                }
+            }.horizontalScroll(side),
+        ) {
+            val screen = with(density) { context.resources.displayMetrics.widthPixels.toDp() }
             val width = with(density) { (longest * char * 1.15f).coerceAtMost(60000f).toDp() } + gutter + 40.dp
             androidx.compose.foundation.text.selection.SelectionContainer {
             LazyColumn(
@@ -238,14 +265,14 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                     val found = query.isNotEmpty() && line.contains(query, true)
                     val back = if (i == current) Color(0x66FF9F0A) else if (found) Color(0x33FF9F0A) else Color.Transparent
                     Row(Modifier.fillMaxWidth().background(back)) {
-                        androidx.compose.foundation.text.selection.DisableSelection { Text("${i + 1}", Modifier.width(gutter).padding(end = 10.dp), style = codeStyle.copy(color = Color(0xFF6B7385), textAlign = androidx.compose.ui.text.style.TextAlign.End)) }
+                        androidx.compose.foundation.text.selection.DisableSelection { Text("${i + 1}", Modifier.width(gutter).padding(end = 10.dp), style = style.copy(color = Color(0xFF6B7385), textAlign = androidx.compose.ui.text.style.TextAlign.End)) }
                         if (state.editing == i) {
                             val focus = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focus.requestFocus() }
                             androidx.compose.foundation.text.selection.DisableSelection {
                             BasicTextField(
                                 state.field, state::type, Modifier.weight(1f).focusRequester(focus),
-                                textStyle = codeStyle, cursorBrush = SolidColor(Color(0xFF0A84FF)),
+                                textStyle = style, cursorBrush = SolidColor(Color(0xFF0A84FF)),
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii),
                                 visualTransformation = VisualTransformation {
                                     TransformedText(paint(it.text.removePrefix(Z), i, all, query, if (it.text.startsWith(Z)) 1 else 0), OffsetMapping.Identity)
@@ -265,7 +292,7 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                                             state.focus(i, layout?.getOffsetForPosition(up.position) ?: line.length)
                                     }
                                 },
-                                style = codeStyle, softWrap = false, maxLines = 1, onTextLayout = { layout = it },
+                                style = style, softWrap = false, maxLines = 1, onTextLayout = { layout = it },
                             )
                         }
                     }
@@ -324,8 +351,11 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
         val id = state.stamp
         val text = state.text()
         scope.launch {
+            val start = SystemClock.uptimeMillis()
             runCatching { withPassword { withContext(Dispatchers.IO) { write(context, file, state, text) } } }
                 .onSuccess {
+                    // الملف الصغير ينحفظ بلحظة، فنخلي الحركة تبين
+                    delay(MIN_SPIN_MS - (SystemClock.uptimeMillis() - start))
                     state.saved(id)
                     Toast.makeText(context, "تم الحفظ", Toast.LENGTH_SHORT).show()
                     then()
@@ -350,6 +380,7 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
 
     fun back() {
         when {
+            saving -> Unit // ما نطلع بنص الحفظ
             searching -> closeSearch()
             state.dirty -> state.asking = true
             else -> onClose()
@@ -374,7 +405,7 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val canSave = state.dirty && !state.locked
-                    SaveBackButton(check = canSave, modifier = Modifier.size(48.dp), onClick = { if (canSave) save() else back() })
+                    SaveBackButton(check = canSave, loading = saving, modifier = Modifier.size(48.dp), onClick = { if (canSave) save() else back() })
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(file.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val status = if (searching && wanted.isNotEmpty()) "${found.size} سطر" else if (state.dirty) "غير محفوظ" else state.note

@@ -167,7 +167,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(52.dp), Alignment.Center) {
-                            if (isFolder) FolderIcon(File(row.label)) else FileIcon(File(row.key))
+                            if (isFolder) PackageIcon() else ClassIcon()
                         }
                         Ltr(row.label, Modifier.weight(1f).padding(horizontal = 14.dp))
                     }
@@ -199,7 +199,13 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                     ) {
                         val members = state.lines.indices.filter { state.lines[it].startsWith(".method") || state.lines[it].startsWith(".field") }
                         GlassSurface(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).heightIn(max = 440.dp), shape = RoundedCornerShape(32.dp)) {
-                            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                            // الهيدر ثابت فوق حتى يبقى زر الإغلاق ظاهر ويه التمرير
+                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("الدوال", Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                IconButton(onClick = { panel = false }) { GlasmioIcon("xmark", "إغلاق", tint = Color.White) }
+                            }
+                            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 18.dp)) {
                                 item {
                                     // الكلاسات المفتوحة مؤخراً مثل التابات
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,6 +224,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                                         scope.launch { state.list.animateScrollToItem(i) }
                                     }.padding(vertical = 12.dp), 14.sp)
                                 }
+                            }
                             }
                         }
                     }
