@@ -50,6 +50,9 @@ dependencies {
     // محرر dex
     implementation("com.android.tools.smali:smali:3.0.9")
     implementation("com.android.tools.smali:smali-baksmali:3.0.9")
+    // عرض Java
+    implementation("io.github.skylot:jadx-core:1.4.7")
+    implementation("io.github.skylot:jadx-dex-input:1.4.7")
     // توقيع APK بعد التعديل
     implementation("com.android.tools.build:apksig:9.4.1")
     implementation(project(":glasmio-ui"))

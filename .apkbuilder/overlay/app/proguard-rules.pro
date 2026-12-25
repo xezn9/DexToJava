@@ -18,3 +18,7 @@
 -dontwarn com.google.common.**
 -dontwarn com.beust.jcommander.**
 -dontwarn javax.**
+
+-keep class jadx.** { *; }
+-dontwarn jadx.**
+-dontwarn org.slf4j.**

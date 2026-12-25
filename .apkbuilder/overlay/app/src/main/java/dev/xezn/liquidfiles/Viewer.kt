@@ -72,6 +72,7 @@ fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file
 /** واجهة العرض: صورة، أو معاينة HTML، أو محرر النصوص */
 @Composable
 fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
+    if (File(path).extension.equals("dex", true)) return DexScreen(File(path), readOnly, onClose)
     val file = File(path)
     val state = remember(path) { CodeState() }
     when {

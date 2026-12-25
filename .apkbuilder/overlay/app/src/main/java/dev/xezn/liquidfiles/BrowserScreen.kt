@@ -140,7 +140,7 @@ fun BrowserScreen(
             }
                 .onSuccess { onView(it.path, restricted) }
                 .onFailure {
-                    if (it !is CancellationException) Toast.makeText(context, "تعذّر فتح الصورة", Toast.LENGTH_SHORT).show()
+                    if (it !is CancellationException) Toast.makeText(context, "تعذّر فتح الملف", Toast.LENGTH_SHORT).show()
                 }
             opening = false
         }
@@ -200,7 +200,7 @@ fun BrowserScreen(
                                     onClick = {
                                         when {
                                             entry.isDir -> onOpenFolder(entry.file.path)
-                                            isImage(entry.file.name) -> openImage(entry.file)
+                                            isImage(entry.file.name) || entry.file.extension.equals("dex", true) -> openImage(entry.file)
                                             else -> selected = entry
                                         }
                                     },

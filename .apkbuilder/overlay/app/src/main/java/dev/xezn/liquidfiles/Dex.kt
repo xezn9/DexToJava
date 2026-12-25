@@ -3,6 +3,8 @@ package dev.xezn.liquidfiles
 import com.android.tools.smali.baksmali.Baksmali
 import com.android.tools.smali.baksmali.BaksmaliOptions
 import com.android.tools.smali.dexlib2.DexFileFactory
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.util.ReferenceUtil
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import com.android.tools.smali.smali.Smali
@@ -18,6 +20,30 @@ object Dex {
     private fun nameOf(type: String) = type.removePrefix("L").removeSuffix(";") + ".smali"
 
     fun classes(file: File): List<String> = load(file).classes.map { nameOf(it.type) }
+
+    /** الكلاسات اللي بكودها نص أو اسم دالة يطابق البحث */
+    fun search(file: File, query: String): List<String> = load(file).classes.filter { c ->
+        c.methods.any { m ->
+            m.implementation?.instructions?.any {
+                it is ReferenceInstruction && ReferenceUtil.getReferenceString(it.reference)?.contains(query, true) == true
+            } == true
+        }
+    }.map { nameOf(it.type) }
+
+    @Synchronized
+    fun remove(file: File, name: String) {
+        val dex = load(file)
+        val pool = DexPool(dex.opcodes)
+        dex.classes.filter { nameOf(it.type) != name }.forEach { pool.internClass(it) }
+        val work = temp(file)
+        try {
+            val output = File(work, "out.dex")
+            pool.writeTo(FileDataStore(output))
+            LargeText.rewrite(file) { out -> output.inputStream().use { it.copyTo(out) } }
+        } finally {
+            work.deleteRecursively()
+        }
+    }
 
     private fun temp(file: File) = File(file.absoluteFile.parentFile, ".dex-work").apply {
         deleteRecursively()
