@@ -39,6 +39,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures { compose = true; aidl = true }
+    // jadx يجيب smali القديم ويانا، وملفاتهم بنفس الأسماء
+    packaging {
+        resources {
+            pickFirsts += setOf("baksmali.properties", "smali.properties")
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+        }
+    }
     androidResources { localeFilters += "ar" }
 }
 dependencies {

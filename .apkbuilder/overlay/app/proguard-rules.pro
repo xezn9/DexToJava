@@ -22,3 +22,5 @@
 -keep class jadx.** { *; }
 -dontwarn jadx.**
 -dontwarn org.slf4j.**
+-keep class org.jf.** { *; }
+-dontwarn org.jf.**
