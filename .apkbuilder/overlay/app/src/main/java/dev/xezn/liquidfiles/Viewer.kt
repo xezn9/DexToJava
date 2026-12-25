@@ -2,6 +2,8 @@ package dev.xezn.liquidfiles
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalContext
@@ -84,9 +86,30 @@ fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
     }
 }
 
+/** إذا اكو تعديلات ما انحفظت ناخذ نسخة مؤقتة بيها، والملف الأصلي ما يتغير */
+private fun latest(context: android.content.Context, file: File, state: CodeState): File =
+    if (!state.dirty) file
+    else File(context.cacheDir, "share/${file.name}").also {
+        it.parentFile!!.mkdirs()
+        it.writeText(state.text())
+    }
+
+private fun openInChrome(context: android.content.Context, file: File) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, "text/html")
+                .setPackage("com.android.chrome")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+    }.onFailure { Toast.makeText(context, "تعذّر الفتح بكروم", Toast.LENGTH_SHORT).show() }
+}
+
 /** استعراض وكود بنفس الزر، وتعديلاتك تبقى بين الوضعين */
 @Composable
 private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose: () -> Unit) {
+    val context = LocalContext.current
     var code by remember { mutableStateOf(false) }
     var run by remember { mutableIntStateOf(0) }
     var request by remember { mutableIntStateOf(0) }
@@ -121,7 +144,7 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                     )
                 }
             }
-            MenuMorph(anchor, request, menuHeight = 120.dp, onRunning = { running = it }, pillIcons = { l, cy, w, k, a ->
+            MenuMorph(anchor, request, menuHeight = 233.dp, onRunning = { running = it }, pillIcons = { l, cy, w, k, a ->
                 val color = Color.White.copy(alpha = a.coerceIn(0f, 1f))
                 val x = l + w * if (single) 0.5f else 0.232f
                 for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, Offset(x, cy + i * 6.dp.toPx() * k))
@@ -137,6 +160,22 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                             Spacer(Modifier.width(14.dp))
                             Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
                             if (code == value) Text("✓", color = Color(0xFF34C759), fontSize = 18.sp)
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(9.dp).padding(horizontal = 16.dp), Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                    }
+                    listOf(
+                        Triple(Icons.Rounded.Share, "مشاركة") { share(context, latest(context, file, state)) },
+                        Triple(Icons.Rounded.OpenInBrowser, "فتح في المتصفح") { openInChrome(context, latest(context, file, state)) },
+                    ).forEach { (icon, label, action) ->
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clickable { close(); action() }.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(icon, null, tint = Color.White)
+                            Spacer(Modifier.width(14.dp))
+                            Text(label, color = Color.White, fontSize = 17.sp)
                         }
                     }
                 }
