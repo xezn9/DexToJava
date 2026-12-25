@@ -488,7 +488,12 @@ private fun gooEffect(blurPx: Float): RenderEffect {
  * [anchor] مكان الزر بالبكسل، و [openRequest] يزيد مع كل ضغطة على الزر.
  */
 @Composable
-fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit) {
+fun MenuMorph(anchor: DualAnchor, openRequest: Int,
+    menuHeight: androidx.compose.ui.unit.Dp? = null,
+    pillIcons: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float, Float, Float, Float) -> Unit)? = null,
+    items: (@Composable (close: () -> Unit) -> Unit)? = null,
+    onActive: (Boolean) -> Unit,
+) {
     var phase by remember { mutableStateOf(Phase.Closed) }
     val clock = remember { Animatable(0f) }
     var residual by remember { mutableStateOf<Residual?>(null) }
@@ -577,6 +582,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val u = constraints.maxWidth / REF_W
             val fr = currentFrame()
+            val ratio = menuHeight?.let { with(LocalDensity.current) { it.toPx() } / u / 1293f } ?: 1f
             val goo = remember(u) { gooEffect(9f * u) }
 
             // أبعاد الزر بوحدات الفيديو
@@ -615,7 +621,9 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                 val wide = if (closingCircle) pull else grow
                 val hw = (b[2] - b[0]) * (sx + (1f - sx) * wide) / 2f
                 val hh = (b[3] - b[1]) * (sy + (1f - sy) * grow) / 2f
-                return floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
+                val f = 1f - (1f - ratio) * k
+                val t = anchor.top / u
+                return floatArrayOf(cx - hw, t + (cy - hh - t) * f, cx + hw, t + (cy + hh - t) * f)
             }
 
             val pill = fr.pill?.let(::mapPill)
@@ -645,7 +653,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     shape(pill, min(pill[2] - pill[0], pill[3] - pill[1]) / 2f, Color(g, g, g, fr.pillAlpha * flat))
                 }
                 if (card != null) {
-                    val open = ((card[3] - card[1] - ah) / (1293f - ah)).coerceIn(0f, 1f)
+                    val open = ((card[3] - card[1] - ah) / (1293f * ratio - ah)).coerceIn(0f, 1f)
                     val g = (fr.bodyGray + (CARD_GRAY - fr.bodyGray) * open) / 255f
                     shape(card, clampR(fr.bodyR, card), Color(g, g, g))
                 }
@@ -657,7 +665,8 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     val k = if (fr.iconFixed) 0.7f + 0.3f * fr.pillContent else (pill[2] - pill[0]) / aw
                     val cx = (if (fr.iconFixed) acx else (pill[0] + pill[2]) / 2f) * u
                     val cy = (pill[1] + pill[3]) / 2f * u
-                    drawDualContent(
+                    if (pillIcons != null) pillIcons(cx - anchor.width * k / 2f, cy, anchor.width * k, k, fr.pillContent * fr.pillAlpha)
+                    else drawDualContent(
                         doc, cx - anchor.width * k / 2f, cy, anchor.width * k, k,
                         progress = if (anchor.width > anchor.height * 1.5f) 1f else 0f, alpha = fr.pillContent * fr.pillAlpha,
                     )
@@ -689,7 +698,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                         val up = waitForUpOrCancellation()
                         val pos = down.position
                         val insideCard = pos.x in anchor.left..(anchor.left + 750f * u) &&
-                            pos.y in anchor.top..(anchor.top + 1293f * u)
+                            pos.y in anchor.top..(anchor.top + 1293f * ratio * u)
                         // الضغط على مكان الزر يشتغل بأي لحظة ويعكس الحركة، مثل الملف الأصلي
                         val onButton = pos.x in (anchor.left - slack)..(anchor.left + anchor.width + slack) &&
                             pos.y in (anchor.top - slack)..(anchor.top + anchor.height + slack)
@@ -700,6 +709,13 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int, onActive: (Boolean) -> Unit)
                     }
                 }
             )
+            if (items != null && menuHeight != null && (phase == Phase.Open || phase == Phase.Opening && now > 0.4f)) {
+                Box(
+                    Modifier.absoluteOffset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }
+                        .requiredSize(with(LocalDensity.current) { (750f * u).toDp() }, menuHeight)
+                        .graphicsLayer { alpha = if (phase == Phase.Open) 1f else ((clock.value - 0.4f) / 0.3f).coerceIn(0f, 1f) },
+                ) { items { tap() } }
+            }
         }
     }
 }

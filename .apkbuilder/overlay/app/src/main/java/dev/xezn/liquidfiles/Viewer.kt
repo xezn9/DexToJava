@@ -11,9 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,7 +31,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,19 +70,72 @@ fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file
 @Composable
 fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
     val file = File(path)
-    var code by remember(path) { mutableStateOf(!isHtml(file.name)) }
+    val state = remember(path) { CodeState() }
     when {
         isImage(file.name) -> Page(file.name, onClose) { ImageView(file) }
-        !code -> Page(
-            file.name, onClose, glassOverContent = false,
-            action = {
-                GlasmioIconButton(onClick = { code = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Code, "الكود", tint = Color.White)
-                }
-            },
-        ) { HtmlView(file) }
-        else -> TextEditor(file, readOnly, onClose)
+        isHtml(file.name) -> HtmlViewer(file, readOnly, state, onClose)
+        else -> TextEditor(file, readOnly, state, onClose)
     }
+}
+
+/** استعراض وكود بنفس الزر، وتعديلاتك تبقى بين الوضعين */
+@Composable
+private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose: () -> Unit) {
+    var code by remember { mutableStateOf(false) }
+    var run by remember { mutableIntStateOf(0) }
+    var request by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    val backdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+    val top = WindowInsets.statusBars.getTop(density)
+    val anchor = with(density) { DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), DUAL_WIDTH.toPx(), DUAL_HEIGHT.toPx()) }
+    Box(Modifier.fillMaxSize()) {
+        BackHandler(!code && state.dirty) { code = true; state.asking = true }
+        if (code) TextEditor(file, readOnly, state, onClose)
+        else Page(file.name, { if (state.dirty) { code = true; state.asking = true } else onClose() }, false) {
+            key(run) { HtmlView(file, if (state.dirty) state.text() else null) }
+        }
+        GlasmioBackdropProvider(backdrop) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
+            Box(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.size(DUAL_WIDTH, DUAL_HEIGHT).alpha(if (menu) 0f else 1f)) {
+                GlassSurface(Modifier.fillMaxSize(), shape = CircleShape) {
+                    Canvas(Modifier.fillMaxSize()) { actions(0f, center.y, size.width, 1f, 1f) }
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "المزيد") { request++ })
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "إعادة") { code = false; run++ })
+                    }
+                }
+            }
+            MenuMorph(anchor, request, menuHeight = 120.dp, pillIcons = { l, cy, w, k, a -> actions(l, cy, w, k, a) }, items = { close ->
+                Column(Modifier.padding(8.dp)) {
+                    listOf(false to "استعراض", true to "كود").forEach { (value, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clickable { code = value; close() }.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
+                            if (code == value) Text("✓", color = Color(0xFF34C759), fontSize = 18.sp)
+                        }
+                    }
+                }
+            }) { menu = it }
+        }
+    }
+}
+
+/** النقاط الثلاث يسار وزر الإعادة يمين */
+private fun DrawScope.actions(left: Float, cy: Float, width: Float, k: Float, alpha: Float) {
+    val color = Color.White.copy(alpha = alpha.coerceIn(0f, 1f))
+    for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, Offset(left + width * 0.27f + i * 6.dp.toPx() * k, cy))
+    val r = 8.dp.toPx() * k
+    val x = left + width * 0.73f
+    val line = 2.dp.toPx() * k
+    drawArc(color, -50f, 290f, false, Offset(x - r, cy - r), Size(r * 2, r * 2), style = Stroke(line, cap = StrokeCap.Round))
+    val tip = Offset(x + r * 0.64f, cy - r * 0.77f)
+    drawLine(color, tip, tip + Offset(0f, -r * 0.6f), line, StrokeCap.Round)
+    drawLine(color, tip, tip + Offset(-r * 0.6f, 0f), line, StrokeCap.Round)
 }
 
 /** رأس الصفحة: رجوع وعنوان وزر اختياري */
@@ -161,7 +224,7 @@ private fun ImageView(file: File) {
 }
 
 @Composable
-private fun HtmlView(file: File) {
+private fun HtmlView(file: File, draft: String?) {
     AndroidView(
         factory = { context ->
             WebView(context).apply {
@@ -180,7 +243,8 @@ private fun HtmlView(file: File) {
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                loadUrl(android.net.Uri.fromFile(file).toString())
+                val url = android.net.Uri.fromFile(file).toString()
+                if (draft == null) loadUrl(url) else loadDataWithBaseURL(url, draft, "text/html", "UTF-8", null)
             }
         },
         onRelease = { it.destroy() },

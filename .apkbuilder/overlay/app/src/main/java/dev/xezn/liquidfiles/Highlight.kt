@@ -4,13 +4,13 @@ package dev.xezn.liquidfiles
 object Highlight {
     class Token(val start: Int, val end: Int, val color: Int)
 
-    private const val COMMENT = 0xFF7F8C8D.toInt()
-    private const val TAG = 0xFFFF7AB2.toInt()
-    private const val ATTRIBUTE = 0xFFFFB86C.toInt()
-    private const val STRING = 0xFF9BE28F.toInt()
-    private const val KEYWORD = 0xFFC792EA.toInt()
-    private const val NUMBER = 0xFF6BD5FF.toInt()
-    private const val PROPERTY = 0xFF82AAFF.toInt()
+    private const val COMMENT = 0xFF5C6370.toInt()
+    private const val TAG = 0xFFE06C75.toInt()
+    private const val ATTRIBUTE = 0xFFD19A66.toInt()
+    private const val STRING = 0xFF98C379.toInt()
+    private const val KEYWORD = 0xFFC678DD.toInt()
+    private const val NUMBER = 0xFFE5C07B.toInt()
+    private const val PROPERTY = 0xFF56B6C2.toInt()
 
     private val extensions = setOf("html", "htm", "xhtml", "xml", "svg")
 

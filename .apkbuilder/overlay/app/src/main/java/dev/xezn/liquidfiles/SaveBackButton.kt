@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -222,6 +223,9 @@ fun SaveBackButton(check: Boolean, onClick: () -> Unit, modifier: Modifier = Mod
         val shape = Modifier.absoluteOffset(x = shift).requiredSize(width, height)
 
         GlassSurface(modifier = shape, shape = CircleShape) {}
+
+        // أخضر من يصير صح
+        Box(shape.graphicsLayer { alpha = v[KA].coerceIn(0f, 1f) }.clip(CircleShape).background(Color(0xFF34C759)))
 
         // سهم الرجوع ياخذ مكان كلمة "تحرير"
         Canvas(Modifier.fillMaxSize().content(v, TA, TB, TS, shift)) {
