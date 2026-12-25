@@ -498,6 +498,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
     hidePill: Boolean = false,
     pillIcons: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float, Float, Float, Float) -> Unit)? = null,
     items: (@Composable (close: () -> Unit) -> Unit)? = null,
+    onRunning: (Boolean) -> Unit = {},
     onActive: (Boolean) -> Unit,
 ) {
     var phase by remember { mutableStateOf(Phase.Closed) }
@@ -578,7 +579,10 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
         Phase.Opening, Phase.Open -> true
         Phase.Closing -> now < BUTTON_BACK_AT
     }
-    SideEffect { onActive(buttonHidden) }
+    SideEffect {
+        onActive(buttonHidden)
+        onRunning(active)
+    }
     if (!active) return
     // زر الرجوع يسدها أثناء الفتح أو وهي مفتوحة
     BackHandler { if (phase != Phase.Closing) tap() }
@@ -627,17 +631,15 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                 val wide = if (closingCircle) pull else grow
                 val hw = (b[2] - b[0]) * (sx + (1f - sx) * wide) / 2f
                 val hh = (b[3] - b[1]) * (sy + (1f - sy) * grow) / 2f
-                val f = 1f - (1f - ratio) * k
-                val t = anchor.top / u
                 if (menuHeight != null) {
-                    // قائمة قصيرة: نفس تقدم حركة الفيديو بس على ارتفاعها، حتى ما تنتفخ بالنص وترجع تصغر
-                    val full = 1293f * ratio
-                    val small = ah * 129f / 132f
-                    val h = small + (b[3] - b[1] - 129f) * (full - small) / (1293f - 129f)
-                    val y = acy + ((b[1] + b[3]) / 2f - 222f) * (full - ah) / 2f / (802.5f - 222f)
-                    return floatArrayOf(cx - hw, y - h / 2f, cx + hw, y + h / 2f)
+                    // قائمة قصيرة: القطرة تنزل وترجع بنفس مسار ومقاس الأصل، بس التمدد الجوّاها هو اللي يقصر
+                    val drop = 237f
+                    val top = cy - hh
+                    var h = 2f * hh
+                    if (h > drop) h = drop + (h - drop) * (1293f * ratio - drop) / (1293f - drop)
+                    return floatArrayOf(cx - hw, top, cx + hw, top + h)
                 }
-                return floatArrayOf(cx - hw, t + (cy - hh - t) * f, cx + hw, t + (cy + hh - t) * f)
+                return floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
             }
 
             val pill = if (hidePill && phase == Phase.Closing) null else fr.pill?.let(::mapPill)

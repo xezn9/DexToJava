@@ -126,7 +126,12 @@ private fun DrawScope.drawDoc(doc: ImageBitmap, cx: Float, cy: Float, k: Float, 
  * يثبت على حافته اليسرى، فالـ modifier لازم يحدد مكان الزاوية فقط.
  */
 @Composable
-fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun DualButton(
+    expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    // أيقونة ثانية بدل المستند، وإلها ضغطة خاصة (زر التحديث بالاستعراض)
+    second: (DrawScope.(Offset, Float, Color) -> Unit)? = null,
+    onSecond: (() -> Unit)? = null,
+) {
     var value by remember { mutableStateOf(pose(expanded, 1000f)) }
     var shown by remember { mutableStateOf(expanded) }
     LaunchedEffect(expanded) {
@@ -145,6 +150,8 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
 
     val v = value
     val click by rememberUpdatedState(onClick)
+    val secondClick by rememberUpdatedState(onSecond)
+    val open by rememberUpdatedState(expanded)
     val extra: Dp = DUAL_WIDTH - DUAL_HEIGHT
     val height = DUAL_HEIGHT * v[TALL]
     val width = (DUAL_HEIGHT + extra * v[WIDE] - extra * v[LEFT]).coerceAtLeast(height)
@@ -167,14 +174,21 @@ fun DualButton(expanded: Boolean, hidden: Boolean, onClick: () -> Unit, modifier
             // الأيقونة وحدها تتموّه وتظهر
             Canvas(Modifier.fillMaxSize().blur((v[BLUR] / 3f).coerceAtLeast(0f).dp, BlurredEdgeTreatment.Unbounded)) {
                 if (v[ALPHA] > 0.01f) {
-                    drawDoc(doc, size.width - DUAL_WIDTH.toPx() * 0.222f, center.y, v[SCALE], v[ALPHA])
+                    val x = size.width - DUAL_WIDTH.toPx() * 0.222f
+                    if (second != null) second(Offset(x, center.y), v[SCALE], Color.White.copy(alpha = v[ALPHA].coerceIn(0f, 1f)))
+                    else drawDoc(doc, x, center.y, v[SCALE], v[ALPHA])
                 }
             }
         }
         // طبقة اللمس (بدون وميض ضغط)
         Box(
             Modifier.requiredSize(width, height)
-                .pointerInput(Unit) { detectTapGestures { click() } },
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        val other = secondClick
+                        if (other != null && open && it.x > size.width / 2) other() else click()
+                    }
+                },
         )
     }
 }

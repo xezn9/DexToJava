@@ -94,8 +94,10 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
     val backdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.getTop(density)
-    // الزر يتحول فوراً بعد الضغطة
-    val single = code
+    var running by remember { mutableStateOf(false) }
+    // الزر يتحول بعد ما تخلص حركة القائمة، حتى تندمج بنفس شكله وبعدين يتمدد أو ينكمش
+    var single by remember { mutableStateOf(code) }
+    LaunchedEffect(running, code) { if (!running) single = code }
     val anchor = with(density) {
         DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), (if (single) DUAL_HEIGHT else DUAL_WIDTH).toPx(), DUAL_HEIGHT.toPx())
     }
@@ -111,19 +113,19 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
             Box(Modifier.fillMaxSize(), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    // يرجع بشكله الجديد مباشرة حتى ما تتكرر حركة ثانية فوق حركة القائمة
-                    key(menu) {
-                        MergeButton(
-                            single, onMore = { request++ }, onReload = { run++ },
-                            modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.alpha(if (menu) 0f else 1f),
-                        )
-                    }
+                    DualButton(
+                        expanded = !single, hidden = menu, onClick = { request++ },
+                        modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) },
+                        second = { c, k, color -> reload(c, k, color) },
+                        onSecond = { run++ },
+                    )
                 }
             }
-            MenuMorph(anchor, request, menuHeight = 120.dp, pillIcons = { l, cy, w, k, a ->
+            MenuMorph(anchor, request, menuHeight = 120.dp, onRunning = { running = it }, pillIcons = { l, cy, w, k, a ->
                 val color = Color.White.copy(alpha = a.coerceIn(0f, 1f))
-                dots(Offset(l + w * if (single) 0.5f else 0.27f, cy), k, color)
-                if (!single) reload(Offset(l + w * 0.73f, cy), k, color)
+                val x = l + w * if (single) 0.5f else 0.232f
+                for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, Offset(x, cy + i * 6.dp.toPx() * k))
+                if (!single) reload(Offset(l + w * 0.778f, cy), k, color)
             }, items = { close ->
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Column(Modifier.padding(8.dp)) {
                     listOf(false to "استعراض", true to "كود").forEach { (value, label) ->
@@ -141,10 +143,6 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
             } }) { menu = it }
         }
     }
-}
-
-fun DrawScope.dots(c: Offset, k: Float, color: Color) {
-    for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, c + Offset(i * 6.dp.toPx() * k, 0f))
 }
 
 fun DrawScope.reload(c: Offset, k: Float, color: Color) {
@@ -328,4 +326,8 @@ private fun HtmlView(file: File, draft: String?) {
         // تحت الرأس حتى ما ينغطي أعلى الصفحة
         modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp).navigationBarsPadding(),
     )
+}
+
+fun DrawScope.dots(c: Offset, k: Float, color: Color) {
+    for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, c + Offset(i * 6.dp.toPx() * k, 0f))
 }
