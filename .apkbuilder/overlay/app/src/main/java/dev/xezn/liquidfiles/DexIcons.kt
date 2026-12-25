@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 fun PackageIcon() {
     Canvas(Modifier.size(42.dp)) {
         fun at(x: Float, y: Float) = Offset(size.width * x, size.height * y)
-        fun face(color: Long, vararg points: Offset) {
+        fun face(color: Long, points: List<Offset>) {
             val path = Path().apply {
                 moveTo(points[0].x, points[0].y)
                 points.drop(1).forEach { lineTo(it.x, it.y) }
@@ -38,9 +38,9 @@ fun PackageIcon() {
         val leftBottom = at(.08f, .72f)
         val rightBottom = at(.92f, .72f)
         val bottom = at(.5f, .94f)
-        face(0xFFFFC56B, top, rightTop, middle, leftTop)
-        face(0xFFE39A38, leftTop, middle, bottom, leftBottom)
-        face(0xFFB8741F, middle, rightTop, rightBottom, bottom)
+        face(0xFFFFC56B, listOf(top, rightTop, middle, leftTop))
+        face(0xFFE39A38, listOf(leftTop, middle, bottom, leftBottom))
+        face(0xFFB8741F, listOf(middle, rightTop, rightBottom, bottom))
         // شريط اللاصق
         drawLine(Color(0xFFFFE7BF), at(.29f, .17f), at(.71f, .39f), 3.5.dp.toPx(), StrokeCap.Butt)
         drawLine(Color(0xFFFFE7BF), at(.71f, .39f), at(.71f, .55f), 3.5.dp.toPx(), StrokeCap.Butt)
