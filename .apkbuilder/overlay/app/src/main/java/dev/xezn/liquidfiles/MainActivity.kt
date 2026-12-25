@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -88,6 +92,7 @@ private fun App(resumes: Int) {
 
     // يحفظ مكان التمرير لكل واجهة حتى ترجع لها مثل ما تركتها
     val pages = rememberSaveableStateHolder()
+    var covered by remember { mutableStateOf(false) }
 
     fun up() {
         val current = path ?: return
@@ -99,7 +104,10 @@ private fun App(resumes: Int) {
     // النوافذ المنبثقة تحتاج هذي حتى تطمس الواجهة اللي وراها
     GlasmioBackdropProvider(backdrop) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) {
+        Box(
+            Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }
+                .layerBackdrop(backdrop).background(Color.Black),
+        ) {
             when {
                 selected == 0 -> EmptyScreen("حديثة")
                 selected == 2 -> EmptyScreen("الإعدادات")
@@ -146,6 +154,7 @@ private fun App(resumes: Int) {
             }
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+          Box(Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
             LiquidSearchBar(
                 split = true,
                 items = tabs,
@@ -186,12 +195,32 @@ private fun App(resumes: Int) {
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
+          }
         }
-        viewing?.let { file ->
-            // المحرر يعالج زر الرجوع بنفسه حتى يسأل عن الحفظ
-            BackHandler { viewing = null }
-            Viewer(file, viewingReadOnly) {
-                viewing = null
+        // الملف يدخل من اليسار ويطلع لليسار، مثل المجلدات
+        val viewer = updateTransition(viewing, label = "viewer")
+        // إذا الملف مغطي الشاشة ومستقر، ما نرسم القائمة اللي وراه
+        covered = viewer.currentState != null && viewer.targetState != null
+        viewer.AnimatedContent(
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val spec = tween<IntOffset>(SLIDE_MS, easing = FastOutSlowInEasing)
+                val transform = if (targetState != null) {
+                    slideInHorizontally(spec) { -it } togetherWith ExitTransition.None
+                } else {
+                    EnterTransition.None togetherWith slideOutHorizontally(spec) { -it }
+                }
+                transform.apply { targetContentZIndex = if (targetState != null) 1f else -1f }
+            },
+        ) { file ->
+            if (file != null) {
+                // المحرر يعالج زر الرجوع بنفسه حتى يسأل عن الحفظ
+                BackHandler { viewing = null }
+                Viewer(file, viewingReadOnly) {
+                    viewing = null
+                }
+            } else {
+                Box(Modifier.fillMaxSize())
             }
         }
         // آخر شي حتى يطلع فوق المحرر والقائمة

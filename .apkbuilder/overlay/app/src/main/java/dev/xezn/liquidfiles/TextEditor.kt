@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +60,8 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -152,8 +156,6 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         private set
     var canRedo by mutableStateOf(false)
         private set
-    var scrolled by mutableIntStateOf(0)
-        private set
     var wrap by mutableStateOf(true)
         private set
     private var fontSize = 14f
@@ -168,6 +170,7 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         gravity = Gravity.TOP or Gravity.LEFT
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         layoutDirection = View.LAYOUT_DIRECTION_LTR
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         val pad = (16 * density).toInt()
@@ -207,7 +210,7 @@ private class Editor(context: Context, initial: String, private val colored: Boo
     private fun paint() {
         val layout = input.layout ?: return
         val scroll = vertical ?: return
-        val top = scroll.scrollY - topPx
+        val top = scroll.scrollY
         val height = scroll.height
         fun offset(y: Int) = layout.getLineForVertical(maxOf(y, 0))
         val first = layout.getLineStart(offset(top))
@@ -270,12 +273,9 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         val context = root.context
         val scroll = ScrollView(context).apply {
             isFillViewport = true
+            setPadding(0, 0, 0, bottomPx)
             clipToPadding = false
-            setPadding(0, topPx, 0, bottomPx)
-            setOnScrollChangeListener { _, _, _, _, _ ->
-                scrolled++
-                repaint()
-            }
+            setOnScrollChangeListener { _, _, _, _, _ -> repaint() }
         }
         input.setHorizontallyScrolling(!wrap)
         if (wrap) {
@@ -285,12 +285,11 @@ private class Editor(context: Context, initial: String, private val colored: Boo
                 isFillViewport = true
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 addView(input, ViewGroup.LayoutParams(-2, -2))
-                setOnScrollChangeListener { _, _, _, _, _ -> scrolled++ }
             }
             scroll.addView(horizontal, ViewGroup.LayoutParams(-1, -2))
         }
         vertical = scroll
-        root.addView(scroll, ViewGroup.LayoutParams(-1, -1))
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = topPx })
     }
 
     fun toggleWrap() {
@@ -346,7 +345,7 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         input.post {
             val layout = input.layout ?: return@post
             val line = layout.getLineForOffset(at)
-            vertical?.smoothScrollTo(0, layout.getLineTop(line) - (vertical!!.height - topPx - bottomPx) / 3)
+            vertical?.smoothScrollTo(0, layout.getLineTop(line) - (vertical!!.height - bottomPx) / 3)
             (input.parent as? HorizontalScrollView)?.smoothScrollTo(layout.getPrimaryHorizontal(at).toInt() - input.paddingLeft * 4, 0)
         }
         return true
@@ -407,6 +406,7 @@ fun TextEditor(file: File, readOnly: Boolean, onClose: () -> Unit) {
     var replacement by remember { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var jump by remember { mutableStateOf<TextFieldValue?>(null) }
     val dirty = editor?.dirty == true
 
     fun fail(e: Throwable) {
@@ -514,34 +514,24 @@ fun TextEditor(file: File, readOnly: Boolean, onClose: () -> Unit) {
     }
     BackHandler { back() }
 
+    // خلفية سوداء فارغة للأزرار الزجاجية
     val backdrop = rememberLayerBackdrop()
     GlasmioBackdropProvider(backdrop) {
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) {
-                // النص يمر تحت الضبابية، وهي تختفي تدريجياً من الأسفل
-                TopBlur(height = 76.dp) {
-                    Box(Modifier.fillMaxSize().imePadding()) {
-                        editor?.let { current ->
-                            key(current) {
-                                AndroidView(
-                                    factory = { current.root },
-                                    modifier = Modifier.fillMaxSize(),
-                                    // قراءة scrolled تعيد رسم الضبابية ويه التمرير
-                                    update = { if (current.scrolled >= 0) it.invalidate() },
-                                )
-                            }
-                        }
-                        error?.let { Text("تعذّرت القراءة:\n$it", Modifier.align(Alignment.Center).padding(32.dp), color = Gray) }
-                    }
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black))
+            // بدون ضبابية حية فوق النص: كانت ترسم المحرر أكثر من مرة كل إطار
+            Box(Modifier.fillMaxSize().imePadding()) {
+                editor?.let { current ->
+                    key(current) { AndroidView(factory = { current.root }, modifier = Modifier.fillMaxSize()) }
                 }
+                error?.let { Text("تعذّرت القراءة:\n$it", Modifier.align(Alignment.Center).padding(32.dp), color = Gray) }
             }
-
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // بعد أي تعديل يصير زر الرجوع زر حفظ
                     val canSave = dirty && loaded?.readOnly == false
-                    BackButton(
-                        visible = true, check = canSave, modifier = Modifier.size(48.dp),
+                    SaveBackButton(
+                        check = canSave, modifier = Modifier.size(48.dp),
                         onClick = { if (canSave) save() else back() },
                     )
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -587,7 +577,11 @@ fun TextEditor(file: File, readOnly: Boolean, onClose: () -> Unit) {
                     GlassSurface(shape = CircleShape) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Tool(Icons.Rounded.KeyboardArrowUp, "الصفحة السابقة", shown > 0) { goTo(shown - 1) }
-                            Text("${shown + 1} / $total", color = Color.White, fontSize = 14.sp)
+                            Text(
+                                "${shown + 1} / $total",
+                                Modifier.clickable { jump = TextFieldValue("") }.padding(vertical = 10.dp, horizontal = 6.dp),
+                                color = Color.White, fontSize = 14.sp,
+                            )
                             Tool(Icons.Rounded.KeyboardArrowDown, "الصفحة التالية", shown < total - 1) { goTo(shown + 1) }
                         }
                     }
@@ -605,6 +599,23 @@ fun TextEditor(file: File, readOnly: Boolean, onClose: () -> Unit) {
                     }
                 }
                 }
+            }
+        }
+
+        GlasmioAlertDialog(
+            visible = jump != null,
+            onDismissRequest = { jump = null },
+            title = "روح إلى صفحة",
+            buttons = listOf(
+                GlasmioAlertButtonSpec("إلغاء", { jump = null }, GlasmioAlertButtonRole.Cancel),
+                GlasmioAlertButtonSpec("روح", {
+                    jump?.text?.trim()?.toIntOrNull()?.let { goTo(it.coerceIn(1, document?.count ?: 1) - 1) }
+                    jump = null
+                }),
+            ),
+        ) {
+            GlasmioAlertFieldGroup {
+                GlasmioAlertTextField(jump ?: TextFieldValue(""), { if (jump != null) jump = it })
             }
         }
 

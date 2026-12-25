@@ -1,6 +1,8 @@
 package dev.xezn.liquidfiles
 
 import android.graphics.ImageDecoder
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -41,6 +43,8 @@ private val imageTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic
 
 fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in imageTypes
 
+private const val MAX_PREVIEW = 3L * 1024 * 1024
+
 private fun isHtml(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("html", "htm")
 
 /** نعرف الملف النصي من محتواه مو من صيغته: ما بيه بايت صفري */
@@ -58,11 +62,12 @@ fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file
 @Composable
 fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
     val file = File(path)
-    var code by remember(path) { mutableStateOf(!isHtml(file.name)) }
+    // صفحة HTML الضخمة تنفتح ككود مباشرة، لأن معاينتها تطيّح المتصفح الداخلي
+    var code by remember(path) { mutableStateOf(!isHtml(file.name) || file.length() > MAX_PREVIEW) }
     when {
         isImage(file.name) -> Page(file.name, onClose) { ImageView(file) }
         !code -> Page(
-            file.name, onClose,
+            file.name, onClose, glassOverContent = false,
             action = {
                 GlasmioIconButton(onClick = { code = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.Code, "الكود", tint = Color.White)
@@ -75,11 +80,20 @@ fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
 
 /** رأس الصفحة: رجوع وعنوان وزر اختياري */
 @Composable
-private fun Page(title: String, onClose: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+private fun Page(
+    title: String, onClose: () -> Unit, glassOverContent: Boolean = true,
+    action: @Composable () -> Unit = {}, content: @Composable () -> Unit,
+) {
     val backdrop = rememberLayerBackdrop()
     GlasmioBackdropProvider(backdrop) {
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) { content() }
+            // صفحة الويب ما نلتقطها للزجاج، لأن رسمها مرتين يسبب لاق قوي
+            if (glassOverContent) {
+                Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) { content() }
+            } else {
+                Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black))
+                content()
+            }
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -154,7 +168,14 @@ private fun HtmlView(file: File) {
     AndroidView(
         factory = { context ->
             WebView(context).apply {
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    // إذا انهار محرك الصفحة ما ينغلق التطبيق وياه
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        Toast.makeText(context, "الصفحة أثقل من المعاينة، افتحها ككود", Toast.LENGTH_LONG).show()
+                        return true
+                    }
+                }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = true

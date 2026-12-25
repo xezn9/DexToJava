@@ -8,7 +8,8 @@ import java.nio.ByteBuffer
 
 /** الملفات مهما كان حجمها تنفتح صفحة صفحة، والحفظ يبدل الصفحة بمكانها */
 object LargeText {
-    const val PAGE = 128 * 1024
+    // صغيرة حتى المحرر يبقى خفيف مهما كان الملف
+    const val PAGE = 24 * 1024
 
     /** بدايات الصفحات، وآخر عنصر هو طول الملف. القص عند نهاية سطر إذا أمكن */
     fun pages(file: File, size: Int = PAGE): MutableList<Long> {
