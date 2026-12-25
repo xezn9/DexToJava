@@ -495,6 +495,7 @@ private fun gooEffect(blurPx: Float): RenderEffect {
 @Composable
 fun MenuMorph(anchor: DualAnchor, openRequest: Int,
     menuHeight: androidx.compose.ui.unit.Dp? = null,
+    hidePill: Boolean = false,
     pillIcons: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float, Float, Float, Float) -> Unit)? = null,
     items: (@Composable (close: () -> Unit) -> Unit)? = null,
     onActive: (Boolean) -> Unit,
@@ -631,7 +632,7 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                 return floatArrayOf(cx - hw, t + (cy - hh - t) * f, cx + hw, t + (cy + hh - t) * f)
             }
 
-            val pill = fr.pill?.let(::mapPill)
+            val pill = if (hidePill && phase == Phase.Closing) null else fr.pill?.let(::mapPill)
             val card = fr.body?.let(::mapBody)
 
             // الدمج السائل ما ينرسم بالزجاج، فبس وقته نستخدم رسمة صلبة
@@ -734,6 +735,15 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                                 scaleX = w / full
                                 scaleY = h / fullHeight
                                 alpha = (grown * 1.6f).coerceAtMost(1f)
+                                val settled = when (phase) {
+                                    Phase.Open -> 1f
+                                    Phase.Opening -> ((clock.value - 0.2f) / 0.45f).coerceIn(0f, 1f)
+                                    else -> (1f - clock.value / 0.12f).coerceIn(0f, 1f)
+                                }
+                                val blur = (1f - minOf(grown, settled)) * 18.dp.toPx()
+                                renderEffect = if (blur > 0.5f) androidx.compose.ui.graphics.BlurEffect(
+                                    blur, blur, androidx.compose.ui.graphics.TileMode.Decal,
+                                ) else null
                             },
                     ) { items { tap() } }
                 }

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.zIndex
 import android.graphics.ImageDecoder
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -93,14 +94,9 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
     val backdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.getTop(density)
-    // الزر يتحول بعد ما تنسد القائمة حتى تبين الحركة
-    var single by remember { mutableStateOf(false) }
-    LaunchedEffect(code, menu) {
-        if (!menu && single != code) {
-            kotlinx.coroutines.delay(400)
-            single = code
-        }
-    }
+    // الزر يتحول فوراً بعد الضغطة
+    val single = code
+    var switched by remember { mutableStateOf(false) }
     val anchor = with(density) {
         DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), (if (single) DUAL_HEIGHT else DUAL_WIDTH).toPx(), DUAL_HEIGHT.toPx())
     }
@@ -114,15 +110,15 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
         }
         GlasmioBackdropProvider(backdrop) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
-            Box(Modifier.fillMaxSize(), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
+            Box(Modifier.fillMaxSize().zIndex(if (switched && menu) 1f else 0f), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     MergeButton(
-                        single, onMore = { request++ }, onReload = { run++ },
-                        modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.alpha(if (menu) 0f else 1f),
+                        single, onMore = { switched = false; request++ }, onReload = { run++ },
+                        modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.alpha(if (menu && !switched) 0f else 1f),
                     )
                 }
             }
-            MenuMorph(anchor, request, menuHeight = 120.dp, pillIcons = { l, cy, w, k, a ->
+            MenuMorph(anchor, request, menuHeight = 120.dp, hidePill = switched, pillIcons = { l, cy, w, k, a ->
                 val color = Color.White.copy(alpha = a.coerceIn(0f, 1f))
                 dots(Offset(l + w * if (single) 0.5f else 0.27f, cy), k, color)
                 if (!single) reload(Offset(l + w * 0.73f, cy), k, color)
@@ -130,7 +126,7 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Column(Modifier.padding(8.dp)) {
                     listOf(false to "استعراض", true to "كود").forEach { (value, label) ->
                         Row(
-                            Modifier.fillMaxWidth().height(52.dp).clickable { code = value; close() }.padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().height(52.dp).clickable { if (value != code) switched = true; code = value; close() }.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(if (value) Icons.Rounded.Code else Icons.Rounded.Visibility, null, tint = Color.White)
@@ -279,8 +275,9 @@ private fun local(page: File, path: String, draft: String?): android.webkit.WebR
 @Composable
 private fun HtmlView(file: File, draft: String?) {
     val context = LocalContext.current
-    val ready by produceState(false, file) {
-        withContext(Dispatchers.IO) { runCatching { WebCache.prefetch(context, draft ?: file.readText()) } }
+    val ready by produceState(WebCache.ready(context, file), file) {
+        if (value) return@produceState
+        withContext(Dispatchers.IO) { runCatching { WebCache.prefetch(context, file, draft ?: file.readText()) } }
         value = true
     }
     if (!ready) {
