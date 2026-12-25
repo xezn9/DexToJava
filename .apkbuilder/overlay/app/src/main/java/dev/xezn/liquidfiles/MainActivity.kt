@@ -35,9 +35,12 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
+import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionLabels
 import java.io.File
 
 // مدة حركة الانتقال بالملي ثانية: كبّرها حتى تصير أبطأ
@@ -62,7 +65,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             GlasmioTheme(isDark = true) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    App(resumes.intValue)
+                    // خلفية صلبة للقائمة: ما نلتقط الشاشة كلها حتى ما يصير لاق بصفحات الويب
+                    GlasmioTextSelectionHost(
+                        labels = GlasmioTextSelectionLabels("قص", "نسخ", "لصق", "اختيار الكل", "ملء تلقائي", "المزيد"),
+                        backdrop = rememberCanvasBackdrop { drawRect(Color(0xFF1F1F1F)) },
+                    ) { App(resumes.intValue) }
                 }
             }
         }

@@ -629,6 +629,14 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                 val hh = (b[3] - b[1]) * (sy + (1f - sy) * grow) / 2f
                 val f = 1f - (1f - ratio) * k
                 val t = anchor.top / u
+                if (menuHeight != null) {
+                    // قائمة قصيرة: نفس تقدم حركة الفيديو بس على ارتفاعها، حتى ما تنتفخ بالنص وترجع تصغر
+                    val full = 1293f * ratio
+                    val small = ah * 129f / 132f
+                    val h = small + (b[3] - b[1] - 129f) * (full - small) / (1293f - 129f)
+                    val y = acy + ((b[1] + b[3]) / 2f - 222f) * (full - ah) / 2f / (802.5f - 222f)
+                    return floatArrayOf(cx - hw, y - h / 2f, cx + hw, y + h / 2f)
+                }
                 return floatArrayOf(cx - hw, t + (cy - hh - t) * f, cx + hw, t + (cy + hh - t) * f)
             }
 

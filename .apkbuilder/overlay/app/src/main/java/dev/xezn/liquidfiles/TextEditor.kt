@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -224,6 +227,7 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
         Box(Modifier.fillMaxSize().horizontalScroll(side)) {
             val screen = with(density) { androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels.toDp() }
             val width = with(density) { (longest * char * 1.15f).coerceAtMost(60000f).toDp() } + gutter + 40.dp
+            androidx.compose.foundation.text.selection.SelectionContainer {
             LazyColumn(
                 Modifier.width(maxOf(width, screen)).fillMaxHeight(), state.list,
                 contentPadding = PaddingValues(top = top, bottom = 110.dp),
@@ -233,10 +237,11 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                     val found = query.isNotEmpty() && line.contains(query, true)
                     val back = if (i == current) Color(0x66FF9F0A) else if (found) Color(0x33FF9F0A) else Color.Transparent
                     Row(Modifier.fillMaxWidth().background(back)) {
-                        Text("${i + 1}", Modifier.width(gutter).padding(end = 10.dp), style = codeStyle.copy(color = Color(0xFF6B7385), textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                        androidx.compose.foundation.text.selection.DisableSelection { Text("${i + 1}", Modifier.width(gutter).padding(end = 10.dp), style = codeStyle.copy(color = Color(0xFF6B7385), textAlign = androidx.compose.ui.text.style.TextAlign.End)) }
                         if (state.editing == i) {
                             val focus = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focus.requestFocus() }
+                            androidx.compose.foundation.text.selection.DisableSelection {
                             BasicTextField(
                                 state.field, state::type, Modifier.weight(1f).focusRequester(focus),
                                 textStyle = codeStyle, cursorBrush = SolidColor(Color(0xFF0A84FF)),
@@ -245,18 +250,26 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                                     TransformedText(paint(it.text.removePrefix(Z), i, all, query, if (it.text.startsWith(Z)) 1 else 0), OffsetMapping.Identity)
                                 },
                             )
+                            }
                         } else {
                             var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
                             Text(
                                 paint(line, i, all, query),
                                 Modifier.weight(1f).pointerInput(i, line, state.locked) {
-                                    detectTapGestures { if (!state.locked) state.focus(i, layout?.getOffsetForPosition(it) ?: line.length) }
+                                    // ضغطة سريعة تعدّل، والضغطة المطولة تبقى للتحديد
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val up = waitForUpOrCancellation()
+                                        if (up != null && !state.locked && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
+                                            state.focus(i, layout?.getOffsetForPosition(up.position) ?: line.length)
+                                    }
                                 },
                                 style = codeStyle, softWrap = false, maxLines = 1, onTextLayout = { layout = it },
                             )
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -293,6 +306,7 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var current by remember { mutableIntStateOf(-1) }
+    var replacing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val wanted = if (searching) query else ""
     val found by remember(wanted) {
@@ -372,12 +386,22 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
                     GlassSurface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(26.dp)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Field(query, "بحث", Modifier.weight(1f)) { query = it; current = -1 }
+                                val first = remember { FocusRequester() }
+                                LaunchedEffect(Unit) { first.requestFocus() }
+                                // يروح لأول نتيجة وانت تكتب، وزر البحث بالكيبورد يروح للي بعدها
+                                Field(query, "بحث", Modifier.weight(1f).focusRequester(first), onSearch = { go(true) }) { text ->
+                                    if (text != query) {
+                                        query = text
+                                        state.editing = -1
+                                        current = if (text.isEmpty()) -1 else state.lines.indexOfFirst { it.contains(text, true) }
+                                    }
+                                }
+                                if (!state.locked) Tool(Icons.Rounded.FindReplace, "إظهار الاستبدال") { replacing = !replacing }
                                 Tool(Icons.Rounded.KeyboardArrowUp, "السابق") { go(false) }
                                 Tool(Icons.Rounded.KeyboardArrowDown, "التالي") { go(true) }
                                 Tool(Icons.Rounded.Close, "إغلاق") { closeSearch() }
                             }
-                            if (!state.locked) {
+                            if (!state.locked && replacing) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Field(replacement, "استبدال بـ", Modifier.weight(1f)) { replacement = it }
                                     Tool(Icons.Rounded.FindReplace, "استبدال") {
@@ -433,9 +457,13 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean = true, tint
 }
 
 @Composable
-private fun Field(value: String, hint: String, modifier: Modifier, onChange: (String) -> Unit) {
+private fun Field(value: String, hint: String, modifier: Modifier, onSearch: (() -> Unit)? = null, onChange: (String) -> Unit) {
     BasicTextField(
         value, onChange, modifier.padding(vertical = 10.dp), singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            imeAction = if (onSearch != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
         textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color(0xFF0A84FF)),
         decorationBox = { field ->
             Box {
