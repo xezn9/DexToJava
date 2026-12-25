@@ -92,19 +92,23 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
     Box(Modifier.fillMaxSize()) {
         BackHandler(!code && state.dirty) { code = true; state.asking = true }
         if (code) TextEditor(file, readOnly, state, onClose)
-        else Page(file.name, { if (state.dirty) { code = true; state.asking = true } else onClose() }, false) {
+        else Page(file.name, { if (state.dirty) { code = true; state.asking = true } else onClose() }, false,
+            action = { Spacer(Modifier.width(DUAL_WIDTH)) },
+        ) {
             key(run) { HtmlView(file, if (state.dirty) state.text() else null) }
         }
         GlasmioBackdropProvider(backdrop) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
-            Box(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.size(DUAL_WIDTH, DUAL_HEIGHT).alpha(if (menu) 0f else 1f)) {
-                GlassSurface(Modifier.fillMaxSize(), shape = CircleShape) {
-                    Canvas(Modifier.fillMaxSize()) { actions(0f, center.y, size.width, 1f, 1f) }
-                }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "المزيد") { request++ })
-                        Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "إعادة") { code = false; run++ })
+            Box(Modifier.fillMaxSize(), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
+                Box(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.size(DUAL_WIDTH, DUAL_HEIGHT).alpha(if (menu) 0f else 1f)) {
+                    GlassSurface(Modifier.fillMaxSize(), shape = CircleShape) {
+                        Canvas(Modifier.fillMaxSize()) { actions(0f, center.y, size.width, 1f, 1f) }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "المزيد") { request++ })
+                            Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "إعادة") { code = false; run++ })
+                        }
                     }
                 }
             }
@@ -223,12 +227,43 @@ private fun ImageView(file: File) {
     }
 }
 
+// عنوان https وهمي: الصفحة تشتغل مثل ما بالمتصفح، وصور الإنترنت ما تنحظر بسبب file://
+private const val LOCAL_HOST = "appassets.androidplatform.net"
+
+private val webTypes = setOf(
+    "html", "htm", "css", "js", "mjs", "json", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico",
+    "woff", "woff2", "ttf", "otf", "mp4", "webm", "mp3", "ogg", "wav", "glb", "gltf", "wasm",
+)
+
+/** ملفات مجلد الصفحة فقط، وبس أنواع الويب */
+private fun local(page: File, path: String, draft: String?): android.webkit.WebResourceResponse {
+    val root = page.absoluteFile.parentFile!!.canonicalFile
+    val target = File(root, path.removePrefix("/")).canonicalFile
+    val isPage = target == page.canonicalFile
+    val type = target.extension.lowercase()
+    val mime = when {
+        isPage -> "text/html"
+        type == "js" || type == "mjs" -> "text/javascript"
+        type == "wasm" -> "application/wasm"
+        else -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(type) ?: "application/octet-stream"
+    }
+    if (isPage && draft != null) return android.webkit.WebResourceResponse(mime, "UTF-8", draft.byteInputStream())
+    val allowed = isPage || (type in webTypes && target.path.startsWith(root.path.trimEnd('/') + "/"))
+    val stream = if (allowed) runCatching { target.inputStream() }.getOrNull() else null
+    return android.webkit.WebResourceResponse(mime, null, stream ?: "".byteInputStream()).apply {
+        if (stream == null) setStatusCodeAndReasonPhrase(404, "Not Found")
+    }
+}
+
 @Composable
 private fun HtmlView(file: File, draft: String?) {
     AndroidView(
         factory = { context ->
             WebView(context).apply {
                 webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest) =
+                        if (request.url.host == LOCAL_HOST) local(file, request.url.path.orEmpty(), draft) else null
+
                     // إذا انهار محرك الصفحة ما ينغلق التطبيق وياه
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                         (view.parent as? ViewGroup)?.removeView(view)
@@ -238,13 +273,16 @@ private fun HtmlView(file: File, draft: String?) {
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.allowFileAccess = true
+                // مثل المتصفح
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                webChromeClient = android.webkit.WebChromeClient()
                 // صفحة محلية تكدر تحمل ملفاتها من الإنترنت
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                val url = android.net.Uri.fromFile(file).toString()
-                if (draft == null) loadUrl(url) else loadDataWithBaseURL(url, draft, "text/html", "UTF-8", null)
+                loadUrl("https://$LOCAL_HOST/${android.net.Uri.encode(file.name)}")
             }
         },
         onRelease = { it.destroy() },
