@@ -1,5 +1,10 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.ImageDecoder
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -88,7 +93,17 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
     val backdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.getTop(density)
-    val anchor = with(density) { DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), DUAL_WIDTH.toPx(), DUAL_HEIGHT.toPx()) }
+    // الزر يتحول بعد ما تنسد القائمة حتى تبين الحركة
+    var single by remember { mutableStateOf(false) }
+    LaunchedEffect(code, menu) {
+        if (!menu && single != code) {
+            kotlinx.coroutines.delay(400)
+            single = code
+        }
+    }
+    val anchor = with(density) {
+        DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), (if (single) DUAL_HEIGHT else DUAL_WIDTH).toPx(), DUAL_HEIGHT.toPx())
+    }
     Box(Modifier.fillMaxSize()) {
         BackHandler(!code && state.dirty) { code = true; state.asking = true }
         if (code) TextEditor(file, readOnly, state, onClose)
@@ -100,44 +115,45 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
         GlasmioBackdropProvider(backdrop) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
             Box(Modifier.fillMaxSize(), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
-                Box(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.size(DUAL_WIDTH, DUAL_HEIGHT).alpha(if (menu) 0f else 1f)) {
-                    GlassSurface(Modifier.fillMaxSize(), shape = CircleShape) {
-                        Canvas(Modifier.fillMaxSize()) { actions(0f, center.y, size.width, 1f, 1f) }
-                    }
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "المزيد") { request++ })
-                            Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, onClickLabel = "إعادة") { code = false; run++ })
-                        }
-                    }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    MergeButton(
+                        single, onMore = { request++ }, onReload = { run++ },
+                        modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.alpha(if (menu) 0f else 1f),
+                    )
                 }
             }
-            MenuMorph(anchor, request, menuHeight = 120.dp, pillIcons = { l, cy, w, k, a -> actions(l, cy, w, k, a) }, items = { close ->
-                Column(Modifier.padding(8.dp)) {
+            MenuMorph(anchor, request, menuHeight = 120.dp, pillIcons = { l, cy, w, k, a ->
+                val color = Color.White.copy(alpha = a.coerceIn(0f, 1f))
+                dots(Offset(l + w * if (single) 0.5f else 0.27f, cy), k, color)
+                if (!single) reload(Offset(l + w * 0.73f, cy), k, color)
+            }, items = { close ->
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Column(Modifier.padding(8.dp)) {
                     listOf(false to "استعراض", true to "كود").forEach { (value, label) ->
                         Row(
                             Modifier.fillMaxWidth().height(52.dp).clickable { code = value; close() }.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Icon(if (value) Icons.Rounded.Code else Icons.Rounded.Visibility, null, tint = Color.White)
+                            Spacer(Modifier.width(14.dp))
                             Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
                             if (code == value) Text("✓", color = Color(0xFF34C759), fontSize = 18.sp)
                         }
                     }
                 }
-            }) { menu = it }
+            } }) { menu = it }
         }
     }
 }
 
-/** النقاط الثلاث يسار وزر الإعادة يمين */
-private fun DrawScope.actions(left: Float, cy: Float, width: Float, k: Float, alpha: Float) {
-    val color = Color.White.copy(alpha = alpha.coerceIn(0f, 1f))
-    for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, Offset(left + width * 0.27f + i * 6.dp.toPx() * k, cy))
+fun DrawScope.dots(c: Offset, k: Float, color: Color) {
+    for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, c + Offset(i * 6.dp.toPx() * k, 0f))
+}
+
+fun DrawScope.reload(c: Offset, k: Float, color: Color) {
     val r = 8.dp.toPx() * k
-    val x = left + width * 0.73f
     val line = 2.dp.toPx() * k
-    drawArc(color, -50f, 290f, false, Offset(x - r, cy - r), Size(r * 2, r * 2), style = Stroke(line, cap = StrokeCap.Round))
-    val tip = Offset(x + r * 0.64f, cy - r * 0.77f)
+    drawArc(color, -50f, 290f, false, c - Offset(r, r), Size(r * 2, r * 2), style = Stroke(line, cap = StrokeCap.Round))
+    val tip = c + Offset(r * 0.64f, -r * 0.77f)
     drawLine(color, tip, tip + Offset(0f, -r * 0.6f), line, StrokeCap.Round)
     drawLine(color, tip, tip + Offset(-r * 0.6f, 0f), line, StrokeCap.Round)
 }
@@ -235,6 +251,8 @@ private val webTypes = setOf(
     "woff", "woff2", "ttf", "otf", "mp4", "webm", "mp3", "ogg", "wav", "glb", "gltf", "wasm",
 )
 
+private fun eager(html: String) = html.replace("loading=\"lazy\"", "loading=\"eager\"")
+
 /** ملفات مجلد الصفحة فقط، وبس أنواع الويب */
 private fun local(page: File, path: String, draft: String?): android.webkit.WebResourceResponse {
     val root = page.absoluteFile.parentFile!!.canonicalFile
@@ -247,9 +265,12 @@ private fun local(page: File, path: String, draft: String?): android.webkit.WebR
         type == "wasm" -> "application/wasm"
         else -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(type) ?: "application/octet-stream"
     }
-    if (isPage && draft != null) return android.webkit.WebResourceResponse(mime, "UTF-8", draft.byteInputStream())
+    if (isPage && draft != null) return android.webkit.WebResourceResponse(mime, "UTF-8", eager(draft).byteInputStream())
     val allowed = isPage || (type in webTypes && target.path.startsWith(root.path.trimEnd('/') + "/"))
-    val stream = if (allowed) runCatching { target.inputStream() }.getOrNull() else null
+    val stream: java.io.InputStream? = if (!allowed) null else runCatching {
+        // بايت ببايت (Latin-1) حتى ما يتغير ترميز الملف
+        if (isPage) eager(target.readText(Charsets.ISO_8859_1)).byteInputStream(Charsets.ISO_8859_1) else target.inputStream()
+    }.getOrNull()
     return android.webkit.WebResourceResponse(mime, null, stream ?: "".byteInputStream()).apply {
         if (stream == null) setStatusCodeAndReasonPhrase(404, "Not Found")
     }
@@ -257,12 +278,29 @@ private fun local(page: File, path: String, draft: String?): android.webkit.WebR
 
 @Composable
 private fun HtmlView(file: File, draft: String?) {
+    val context = LocalContext.current
+    val ready by produceState(false, file) {
+        withContext(Dispatchers.IO) { runCatching { WebCache.prefetch(context, draft ?: file.readText()) } }
+        value = true
+    }
+    if (!ready) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = Color.White)
+                Text("جاري تحميل الصور…", Modifier.padding(top = 14.dp), color = Gray)
+            }
+        }
+        return
+    }
     AndroidView(
         factory = { context ->
             WebView(context).apply {
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest) =
-                        if (request.url.host == LOCAL_HOST) local(file, request.url.path.orEmpty(), draft) else null
+                        if (request.url.host == LOCAL_HOST) local(file, request.url.path.orEmpty(), draft)
+                        else if (request.method == "GET" && request.requestHeaders.any { it.key.equals("Accept", true) && it.value.startsWith("image/") })
+                            WebCache.get(view.context, request.url.toString())
+                        else null
 
                     // إذا انهار محرك الصفحة ما ينغلق التطبيق وياه
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

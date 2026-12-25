@@ -366,7 +366,7 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
                         status?.let { Text(it, color = Gray, fontSize = 12.sp, maxLines = 1) }
                     }
                     // مكان زر الاستعراض
-                    if (file.extension.lowercase() in setOf("html", "htm")) Spacer(Modifier.width(DUAL_WIDTH))
+                    if (file.extension.lowercase() in setOf("html", "htm")) Spacer(Modifier.width(DUAL_HEIGHT))
                 }
                 if (searching) {
                     GlassSurface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(26.dp)) {

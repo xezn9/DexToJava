@@ -1,5 +1,8 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -295,3 +298,63 @@ private fun DrawScope.line(width: Float, build: Path.() -> Unit) = drawPath(
     Color.White,
     style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
 )
+
+/** [⋮ | إعادة] يندمج لدائرة نقاط بمنحنيات وتوقيت ملف EditCheckButton */
+@Composable
+fun MergeButton(single: Boolean, onMore: () -> Unit, onReload: () -> Unit, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(single) }
+    val time = remember { Animatable(530f) }
+    LaunchedEffect(single) {
+        if (single == shown) return@LaunchedEffect
+        time.snapTo(0f)
+        shown = single
+        val duration = if (single) ToCheck.duration else ToBack.duration
+        time.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+    }
+    val segment = if (shown) ToCheck else ToBack
+    val v = segment.at(time.value)
+    val q = ((v[X1] - 180f) / 75f).coerceAtLeast(0f)
+    val moving = time.value < segment.duration
+    Box(modifier.size(DUAL_WIDTH, DUAL_HEIGHT)) {
+        if (!moving) {
+            GlassSurface(Modifier.requiredHeight(DUAL_HEIGHT).width(if (shown) DUAL_HEIGHT else DUAL_WIDTH), shape = CircleShape) {}
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val u = DUAL_HEIGHT.toPx() / 132f
+            val cy = center.y
+            val r = v[HT] * u / 2f
+            val a = (66f + v[X0] - 48f) * u
+            val b = (66f + 165f * q) * u
+            if (moving) {
+                fun circle(x: Float) = Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(x, cy), r)) }
+                val pinch = kotlin.math.sin(Math.PI.toFloat() * q.coerceAtMost(1f)) * 30f * u
+                val bridge = Path().apply {
+                    moveTo(a, cy - r)
+                    quadraticTo((a + b) / 2f, cy - r + 2 * pinch, b, cy - r)
+                    lineTo(b, cy + r)
+                    quadraticTo((a + b) / 2f, cy + r - 2 * pinch, a, cy + r)
+                    close()
+                }
+                val ends = Path().apply { op(circle(a), circle(b), PathOperation.Union) }
+                val body = Path().apply { op(ends, bridge, PathOperation.Union) }
+                drawPath(body, Color(0xFF1F1F1F))
+                drawPath(body, Color.White.copy(alpha = 0.14f), style = Stroke(1.dp.toPx()))
+            }
+            dots(Offset(DUAL_HEIGHT.toPx() / 2f + 5.dp.toPx() * q.coerceAtMost(1f), cy), 1f, Color.White)
+        }
+        // زر الإعادة يتموّه ويختفي مثل كلمة "تحرير"
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = v[TA].coerceIn(0f, 1f)
+                val blur = v[TB] * (48.dp / 132f).toPx()
+                renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+            },
+        ) {
+            reload(Offset(24.dp.toPx() + 55.dp.toPx() * q, center.y), v[TS], Color.White)
+        }
+        Box(Modifier.size(if (single) DUAL_HEIGHT else DUAL_WIDTH / 2, DUAL_HEIGHT).clickable(null, null, onClickLabel = "المزيد") { onMore() })
+        if (!single) {
+            Box(Modifier.offset(x = DUAL_WIDTH / 2).size(DUAL_WIDTH / 2, DUAL_HEIGHT).clickable(null, null, onClickLabel = "إعادة") { onReload() })
+        }
+    }
+}

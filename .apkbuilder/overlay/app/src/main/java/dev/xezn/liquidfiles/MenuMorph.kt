@@ -1,5 +1,10 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.TransformOrigin
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Shader
@@ -709,12 +714,29 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                     }
                 }
             )
-            if (items != null && menuHeight != null && (phase == Phase.Open || phase == Phase.Opening && now > 0.4f)) {
+            if (items != null && menuHeight != null && card != null) {
+                val full = 750f * u
+                val fullHeight = 1293f * ratio * u
+                val w = ((card[2] - card[0]) * u).coerceAtLeast(0f)
+                val h = ((card[3] - card[1]) * u).coerceAtLeast(0f)
+                val grown = ((h - anchor.height) / (fullHeight - anchor.height)).coerceIn(0f, 1f)
+                val d = LocalDensity.current
                 Box(
-                    Modifier.absoluteOffset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }
-                        .requiredSize(with(LocalDensity.current) { (750f * u).toDp() }, menuHeight)
-                        .graphicsLayer { alpha = if (phase == Phase.Open) 1f else ((clock.value - 0.4f) / 0.3f).coerceIn(0f, 1f) },
-                ) { items { tap() } }
+                    Modifier.absoluteOffset { IntOffset((card[0] * u).roundToInt(), (card[1] * u).roundToInt()) }
+                        .requiredSize(with(d) { w.toDp() }, with(d) { h.toDp() })
+                        .clip(RoundedCornerShape(with(d) { (clampR(fr.bodyR, card) * u).toDp() })),
+                ) {
+                    Box(
+                        Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .requiredSize(with(d) { full.toDp() }, menuHeight)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = w / full
+                                scaleY = h / fullHeight
+                                alpha = (grown * 1.6f).coerceAtMost(1f)
+                            },
+                    ) { items { tap() } }
+                }
             }
         }
     }
