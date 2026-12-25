@@ -471,7 +471,7 @@ private class Track(rows: Array<FloatArray>) {
 }
 
 /** Blur -> alpha threshold = metaball ("gooey") merge between the card and the pill. */
-private fun gooEffect(blurPx: Float): RenderEffect {
+internal fun gooEffect(blurPx: Float): RenderEffect {
     val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.DECAL)
     val m = ColorMatrix(
         floatArrayOf(
@@ -715,33 +715,26 @@ fun MenuMorph(anchor: DualAnchor, openRequest: Int,
                     }
                 }
             )
-            if (items != null && menuHeight != null && card != null) {
-                val full = 750f * u
-                val fullHeight = 1293f * ratio * u
-                val w = ((card[2] - card[0]) * u).coerceAtLeast(0f)
-                val h = ((card[3] - card[1]) * u).coerceAtLeast(0f)
-                val grown = ((h - anchor.height) / (fullHeight - anchor.height)).coerceIn(0f, 1f)
+            val content = fr.menu
+            if (items != null && menuHeight != null && card != null && content != null) {
                 val d = LocalDensity.current
                 Box(
                     Modifier.absoluteOffset { IntOffset((card[0] * u).roundToInt(), (card[1] * u).roundToInt()) }
-                        .requiredSize(with(d) { w.toDp() }, with(d) { h.toDp() })
+                        .requiredSize(
+                            with(d) { ((card[2] - card[0]) * u).coerceAtLeast(0f).toDp() },
+                            with(d) { ((card[3] - card[1]) * u).coerceAtLeast(0f).toDp() },
+                        )
                         .clip(RoundedCornerShape(with(d) { (clampR(fr.bodyR, card) * u).toDp() })),
                 ) {
                     Box(
-                        Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-                            .requiredSize(with(d) { full.toDp() }, menuHeight)
+                        Modifier.wrapContentSize(Alignment.Center, unbounded = true)
+                            .requiredSize(with(d) { (750f * u).toDp() }, menuHeight)
                             .graphicsLayer {
-                                transformOrigin = TransformOrigin(0f, 0f)
-                                scaleX = w / full
-                                scaleY = h / fullHeight
-                                alpha = (grown * 1.6f).coerceAtMost(1f)
-                                val settled = when (phase) {
-                                    Phase.Open -> 1f
-                                    Phase.Opening -> ((clock.value - 0.2f) / 0.45f).coerceIn(0f, 1f)
-                                    else -> (1f - clock.value / 0.12f).coerceIn(0f, 1f)
-                                }
-                                val blur = (1f - minOf(grown, settled)) * 18.dp.toPx()
-                                renderEffect = if (blur > 0.5f) androidx.compose.ui.graphics.BlurEffect(
+                                scaleX = content[2]
+                                scaleY = content[2]
+                                alpha = content[1]
+                                val blur = content[0] * u
+                                renderEffect = if (content[0] > 0.3f) androidx.compose.ui.graphics.BlurEffect(
                                     blur, blur, androidx.compose.ui.graphics.TileMode.Decal,
                                 ) else null
                             },

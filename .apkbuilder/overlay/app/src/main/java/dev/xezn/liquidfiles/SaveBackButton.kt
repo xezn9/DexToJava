@@ -299,58 +299,57 @@ private fun DrawScope.line(width: Float, build: Path.() -> Unit) = drawPath(
     style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
 )
 
-/** [⋮ | إعادة] يندمج لدائرة نقاط بمنحنيات وتوقيت ملف EditCheckButton */
+/** زر الإعادة قطرة لزجة تدخل بزر النقاط الثلاث، وتنفصل منه بالعكس */
 @Composable
 fun MergeButton(single: Boolean, onMore: () -> Unit, onReload: () -> Unit, modifier: Modifier = Modifier) {
-    var shown by remember { mutableStateOf(single) }
-    val time = remember { Animatable(530f) }
+    val progress = remember { Animatable(if (single) 1f else 0f) }
     LaunchedEffect(single) {
-        if (single == shown) return@LaunchedEffect
-        time.snapTo(0f)
-        shown = single
-        val duration = if (single) ToCheck.duration else ToBack.duration
-        time.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+        val target = if (single) 1f else 0f
+        val duration = (MERGE_MS * kotlin.math.abs(target - progress.value)).toInt()
+        progress.animateTo(target, tween(duration, easing = LinearEasing))
     }
-    val segment = if (shown) ToCheck else ToBack
-    val v = segment.at(time.value)
-    val q = ((v[X1] - 180f) / 75f).coerceAtLeast(0f)
-    val moving = time.value < segment.duration
+    val p = progress.value
+    fun part(from: Float, to: Float): Float {
+        val x = ((p - from) / (to - from)).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+    fun wave(x: Float) = kotlin.math.sin(Math.PI.toFloat() * x)
+    fun mix(a: Float, c: Float, k: Float) = a + (c - a) * k
+
+    // القياسات بالـ dp
+    val edge = mix(108f, 48f, part(0f, 0.45f))
+    val dropX = mix(84f, 24f, part(0.2f, 1f))
+    val dropR = mix(24f, 14f, part(0.35f, 1f))
+    val bump = 3f * wave(part(0.65f, 1f)) // الدائرة تنتفخ من تبلع القطرة
     Box(modifier.size(DUAL_WIDTH, DUAL_HEIGHT)) {
-        if (!moving) {
-            GlassSurface(Modifier.requiredHeight(DUAL_HEIGHT).width(if (shown) DUAL_HEIGHT else DUAL_WIDTH), shape = CircleShape) {}
+        if (p == 0f || p == 1f) {
+            GlassSurface(Modifier.requiredHeight(DUAL_HEIGHT).width(if (p == 1f) DUAL_HEIGHT else DUAL_WIDTH), shape = CircleShape) {}
+        } else {
+            val goo = with(androidx.compose.ui.platform.LocalDensity.current) { remember(this.density) { gooEffect(8.dp.toPx()) } }
+            Canvas(
+                Modifier.requiredSize(DUAL_WIDTH + 32.dp, DUAL_HEIGHT + 32.dp).graphicsLayer {
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    renderEffect = goo
+                },
+            ) {
+                val gray = Color(0xFF1F1F1F)
+                val pad = 16.dp.toPx()
+                val h = (48f + 2 * bump).dp.toPx()
+                drawRoundRect(
+                    gray, Offset(pad - bump.dp.toPx(), center.y - h / 2),
+                    androidx.compose.ui.geometry.Size((edge + 2 * bump).dp.toPx(), h),
+                    androidx.compose.ui.geometry.CornerRadius(h / 2),
+                )
+                // القطرة تتمطط وهي تتحرك
+                val w = (2 * dropR * (1f + 0.25f * wave(p))).dp.toPx()
+                val t = (2 * dropR * (1f - 0.1f * wave(p))).dp.toPx()
+                drawOval(gray, Offset(pad + dropX.dp.toPx() - w / 2, center.y - t / 2), androidx.compose.ui.geometry.Size(w, t))
+            }
         }
         Canvas(Modifier.fillMaxSize()) {
-            val u = DUAL_HEIGHT.toPx() / 132f
-            val cy = center.y
-            val r = v[HT] * u / 2f
-            val a = (66f + v[X0] - 48f) * u
-            val b = (66f + 165f * q) * u
-            if (moving) {
-                fun circle(x: Float) = Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(x, cy), r)) }
-                val pinch = kotlin.math.sin(Math.PI.toFloat() * q.coerceAtMost(1f)) * 30f * u
-                val bridge = Path().apply {
-                    moveTo(a, cy - r)
-                    quadraticTo((a + b) / 2f, cy - r + 2 * pinch, b, cy - r)
-                    lineTo(b, cy + r)
-                    quadraticTo((a + b) / 2f, cy + r - 2 * pinch, a, cy + r)
-                    close()
-                }
-                val ends = Path().apply { op(circle(a), circle(b), PathOperation.Union) }
-                val body = Path().apply { op(ends, bridge, PathOperation.Union) }
-                drawPath(body, Color(0xFF1F1F1F))
-                drawPath(body, Color.White.copy(alpha = 0.14f), style = Stroke(1.dp.toPx()))
-            }
-            dots(Offset(DUAL_HEIGHT.toPx() / 2f + 5.dp.toPx() * q.coerceAtMost(1f), cy), 1f, Color.White)
-        }
-        // زر الإعادة يتموّه ويختفي مثل كلمة "تحرير"
-        Canvas(
-            Modifier.fillMaxSize().graphicsLayer {
-                alpha = v[TA].coerceIn(0f, 1f)
-                val blur = v[TB] * (48.dp / 132f).toPx()
-                renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
-            },
-        ) {
-            reload(Offset(24.dp.toPx() + 55.dp.toPx() * q, center.y), v[TS], Color.White)
+            dots(Offset(mix(29f, 24f, part(0f, 0.6f)).dp.toPx(), center.y), 1f, Color.White)
+            val alpha = 1f - part(0.4f, 0.8f)
+            if (alpha > 0f) reload(Offset((dropX - 5f * (1f - p)).dp.toPx(), center.y), dropR / 24f, Color.White.copy(alpha = alpha))
         }
         Box(Modifier.size(if (single) DUAL_HEIGHT else DUAL_WIDTH / 2, DUAL_HEIGHT).clickable(null, null, onClickLabel = "المزيد") { onMore() })
         if (!single) {
@@ -358,3 +357,6 @@ fun MergeButton(single: Boolean, onMore: () -> Unit, onReload: () -> Unit, modif
         }
     }
 }
+
+/** مدة الاندماج: أكبر = أبطأ */
+private const val MERGE_MS = 750
