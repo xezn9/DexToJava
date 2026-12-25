@@ -24,6 +24,7 @@ import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.icons.GlasmioIcon
 import io.github.neoruaa.glasmio.ui.*
 import jadx.api.JadxArgs
 import jadx.api.JadxDecompiler
@@ -33,9 +34,9 @@ import kotlinx.coroutines.*
 private val dexTabs = listOf(
     GlasmioTabItem(0, "الكلاسات", SfSymbol.FolderFilled),
     GlasmioTabItem(1, "بحث", SfSymbol.Search),
-    GlasmioTabItem(2, "النصوص", SfSymbol.ClockFilled),
+    GlasmioTabItem(2, "النصوص", SfSymbol.SquareStackFilled),
 )
-private val Blue = Color(0xFF0A84FF)
+private val DexBlue = Color(0xFF0A84FF)
 private val slide = tween<IntOffset>(350, easing = FastOutSlowInEasing)
 
 /** نفس حركة المجلدات بالتطبيق */
@@ -155,7 +156,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
             items(rows, key = { it.key }) { row ->
                 val isFolder = row.key.endsWith('/')
                 val on = row.key in picked
-                val fill by androidx.compose.animation.animateColorAsState(if (on) Blue.copy(alpha = .25f) else Color.Transparent, label = "pick")
+                val fill by androidx.compose.animation.animateColorAsState(if (on) DexBlue.copy(alpha = .25f) else Color.Transparent, label = "pick")
                 fun toggle() { picked = if (on) picked - row.key else picked + row.key }
                 Column(Modifier.animateItem()) {
                     Row(
@@ -189,7 +190,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                         Modifier.align(Alignment.BottomEnd).imePadding().navigationBarsPadding().padding(12.dp).size(52.dp),
                         shape = CircleShape,
                     ) {
-                        Box(Modifier.fillMaxSize().clickable { panel = !panel }, Alignment.Center) { Text("ƒ", color = Color.White, fontSize = 22.sp) }
+                        Box(Modifier.fillMaxSize().clickable { panel = !panel }, Alignment.Center) { GlasmioIcon("function", "الدوال", tint = Color.White) }
                     }
                     AnimatedVisibility(
                         panel, Modifier.align(Alignment.BottomCenter),
@@ -203,7 +204,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                                     // الكلاسات المفتوحة مؤخراً مثل التابات
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(recent.toList()) { name ->
-                                            Text(name.substringAfterLast('/').removeSuffix(".smali"), color = Blue,
+                                            Text(name.substringAfterLast('/').removeSuffix(".smali"), color = DexBlue,
                                                 modifier = Modifier.background(Color(0x22FFFFFF), CircleShape).clickable {
                                                     if (state.dirty) Toast.makeText(context, "احفظ أولاً", Toast.LENGTH_SHORT).show()
                                                     else { panel = false; smali(name) }
@@ -266,11 +267,14 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnimatedVisibility(picked.isNotEmpty() && !readOnly, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                             GlassSurface(shape = CircleShape) {
-                                Text("حذف ${picked.size}", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold,
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.clickable {
                                         val names = picked.toList()
                                         modify { names.forEach { Dex.remove(source, it) } }
-                                    }.padding(horizontal = 24.dp, vertical = 14.dp))
+                                    }.padding(horizontal = 24.dp, vertical = 14.dp)) {
+                                    GlasmioIcon("trash.fill", null, tint = Color(0xFFFF453A), size = 20.dp)
+                                    Text("حذف ${picked.size}", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         AnimatedVisibility(tab != 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -279,10 +283,11 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                                     Box(Modifier.weight(1f)) {
                                         if (query.isEmpty()) Text("بحث", color = Gray)
                                         BasicTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                                            textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Blue))
+                                            textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(DexBlue))
                                     }
-                                    if (tab == 1) Text(if (inCode) "بالكود" else "بالاسم", color = Blue,
-                                        modifier = Modifier.clickable { inCode = !inCode }.padding(8.dp))
+                                    if (tab == 1) Box(Modifier.clickable { inCode = !inCode }.padding(8.dp)) {
+                                        GlasmioIcon(if (inCode) "curlybraces" else "textformat", "نوع البحث", tint = DexBlue)
+                                    }
                                 }
                             }
                         }
@@ -312,10 +317,10 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("تبديل النص بكل الكلاسات", color = Color.White, fontWeight = FontWeight.Bold)
                         BasicTextField(newString, { newString = it }, Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(Blue))
+                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(DexBlue))
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                             Text("إلغاء", color = Gray, modifier = Modifier.clickable { editString = null }.padding(10.dp))
-                            Text("تبديل", color = Blue, modifier = Modifier.clickable {
+                            Text("تبديل", color = DexBlue, modifier = Modifier.clickable {
                                 val old = editString
                                 val new = newString
                                 editString = null
