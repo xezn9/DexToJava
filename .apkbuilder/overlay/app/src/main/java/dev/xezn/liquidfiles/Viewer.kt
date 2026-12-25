@@ -1,11 +1,6 @@
 package dev.xezn.liquidfiles
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.Icon
+import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
 import android.graphics.ImageDecoder
@@ -111,6 +106,7 @@ private fun openInChrome(context: android.content.Context, file: File) {
 private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose: () -> Unit) {
     val context = LocalContext.current
     var code by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<File?>(null) }
     var run by remember { mutableIntStateOf(0) }
     var request by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
@@ -156,24 +152,24 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                             Modifier.fillMaxWidth().height(52.dp).clickable { code = value; close() }.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(if (value) Icons.Rounded.Code else Icons.Rounded.Visibility, null, tint = Color.White)
+                            SfIcon(if (value) "chevron.left.forwardslash.chevron.right" else "eye", null, size = 22.dp, tint = Color.White)
                             Spacer(Modifier.width(14.dp))
                             Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
-                            if (code == value) Text("✓", color = Color(0xFF34C759), fontSize = 18.sp)
+                            if (code == value) SfIcon("checkmark", null, size = 18.dp, tint = Color(0xFF34C759))
                         }
                     }
                     Box(Modifier.fillMaxWidth().height(9.dp).padding(horizontal = 16.dp), Alignment.Center) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
                     }
                     listOf(
-                        Triple(Icons.Rounded.Share, "مشاركة") { share(context, latest(context, file, state)) },
-                        Triple(Icons.Rounded.OpenInBrowser, "فتح في المتصفح") { openInChrome(context, latest(context, file, state)) },
+                        Triple("square.and.arrow.up", "مشاركة") { sharing = latest(context, file, state) },
+                        Triple("safari", "فتح في المتصفح") { openInChrome(context, latest(context, file, state)) },
                     ).forEach { (icon, label, action) ->
                         Row(
                             Modifier.fillMaxWidth().height(52.dp).clickable { close(); action() }.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(icon, null, tint = Color.White)
+                            SfIcon(icon, null, size = 22.dp, tint = Color.White)
                             Spacer(Modifier.width(14.dp))
                             Text(label, color = Color.White, fontSize = 17.sp)
                         }
@@ -181,6 +177,7 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                 }
             } }) { menu = it }
         }
+        sharing?.let { ShareSheet(it) { sharing = null } }
     }
 }
 

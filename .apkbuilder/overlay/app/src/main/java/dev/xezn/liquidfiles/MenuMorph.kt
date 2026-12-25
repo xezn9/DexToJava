@@ -52,7 +52,7 @@ private const val FLAT_FADE = 0.10f      // تلاشي رسمة الدمج ال�
 private const val OPEN_T = 0.80f   // press -> fully settled
 private const val CLOSE_T = 0.60f  // close start -> pill settled
 
-private const val CARD_GRAY = 20f       // عتمة القائمة: أقل = أغمق
+private const val CARD_GRAY = 26f       // نفس لون الزر (أقل = أغمق)
 private const val REF_W = 1080f
 
 // re-tap tuning

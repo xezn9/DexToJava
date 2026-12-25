@@ -56,7 +56,7 @@ private fun install(context: Context, file: File) {
     }.onFailure { toast(context, "تعذّر التثبيت") }
 }
 
-fun share(context: Context, file: File) {
+private fun share(context: Context, file: File) {
     runCatching {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
         val send = Intent(Intent.ACTION_SEND)
