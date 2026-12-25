@@ -156,6 +156,8 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         private set
     var canRedo by mutableStateOf(false)
         private set
+    var scrolled by mutableIntStateOf(0)
+        private set
     var wrap by mutableStateOf(true)
         private set
     private var fontSize = 14f
@@ -210,7 +212,7 @@ private class Editor(context: Context, initial: String, private val colored: Boo
     private fun paint() {
         val layout = input.layout ?: return
         val scroll = vertical ?: return
-        val top = scroll.scrollY
+        val top = scroll.scrollY - topPx
         val height = scroll.height
         fun offset(y: Int) = layout.getLineForVertical(maxOf(y, 0))
         val first = layout.getLineStart(offset(top))
@@ -273,9 +275,12 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         val context = root.context
         val scroll = ScrollView(context).apply {
             isFillViewport = true
-            setPadding(0, 0, 0, bottomPx)
             clipToPadding = false
-            setOnScrollChangeListener { _, _, _, _, _ -> repaint() }
+            setPadding(0, topPx, 0, bottomPx)
+            setOnScrollChangeListener { _, _, _, _, _ ->
+                scrolled++
+                repaint()
+            }
         }
         input.setHorizontallyScrolling(!wrap)
         if (wrap) {
@@ -285,11 +290,12 @@ private class Editor(context: Context, initial: String, private val colored: Boo
                 isFillViewport = true
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 addView(input, ViewGroup.LayoutParams(-2, -2))
+                setOnScrollChangeListener { _, _, _, _, _ -> scrolled++ }
             }
             scroll.addView(horizontal, ViewGroup.LayoutParams(-1, -2))
         }
         vertical = scroll
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = topPx })
+        root.addView(scroll, ViewGroup.LayoutParams(-1, -1))
     }
 
     fun toggleWrap() {
@@ -345,7 +351,7 @@ private class Editor(context: Context, initial: String, private val colored: Boo
         input.post {
             val layout = input.layout ?: return@post
             val line = layout.getLineForOffset(at)
-            vertical?.smoothScrollTo(0, layout.getLineTop(line) - (vertical!!.height - bottomPx) / 3)
+            vertical?.smoothScrollTo(0, layout.getLineTop(line) - (vertical!!.height - topPx - bottomPx) / 3)
             (input.parent as? HorizontalScrollView)?.smoothScrollTo(layout.getPrimaryHorizontal(at).toInt() - input.paddingLeft * 4, 0)
         }
         return true
@@ -514,18 +520,28 @@ fun TextEditor(file: File, readOnly: Boolean, onClose: () -> Unit) {
     }
     BackHandler { back() }
 
-    // خلفية سوداء فارغة للأزرار الزجاجية
     val backdrop = rememberLayerBackdrop()
     GlasmioBackdropProvider(backdrop) {
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black))
-            // بدون ضبابية حية فوق النص: كانت ترسم المحرر أكثر من مرة كل إطار
-            Box(Modifier.fillMaxSize().imePadding()) {
-                editor?.let { current ->
-                    key(current) { AndroidView(factory = { current.root }, modifier = Modifier.fillMaxSize()) }
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black)) {
+                // النص يمر تحت الضبابية، وهي تختفي تدريجياً من الأسفل
+                TopBlur(height = 76.dp) {
+                    Box(Modifier.fillMaxSize().imePadding()) {
+                        editor?.let { current ->
+                            key(current) {
+                                AndroidView(
+                                    factory = { current.root },
+                                    modifier = Modifier.fillMaxSize(),
+                                    // قراءة scrolled تعيد رسم الضبابية ويه التمرير
+                                    update = { if (current.scrolled >= 0) it.invalidate() },
+                                )
+                            }
+                        }
+                        error?.let { Text("تعذّرت القراءة:\n$it", Modifier.align(Alignment.Center).padding(32.dp), color = Gray) }
+                    }
                 }
-                error?.let { Text("تعذّرت القراءة:\n$it", Modifier.align(Alignment.Center).padding(32.dp), color = Gray) }
             }
+
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // بعد أي تعديل يصير زر الرجوع زر حفظ

@@ -43,8 +43,6 @@ private val imageTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic
 
 fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in imageTypes
 
-private const val MAX_PREVIEW = 3L * 1024 * 1024
-
 private fun isHtml(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("html", "htm")
 
 /** نعرف الملف النصي من محتواه مو من صيغته: ما بيه بايت صفري */
@@ -62,8 +60,7 @@ fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file
 @Composable
 fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
     val file = File(path)
-    // صفحة HTML الضخمة تنفتح ككود مباشرة، لأن معاينتها تطيّح المتصفح الداخلي
-    var code by remember(path) { mutableStateOf(!isHtml(file.name) || file.length() > MAX_PREVIEW) }
+    var code by remember(path) { mutableStateOf(!isHtml(file.name)) }
     when {
         isImage(file.name) -> Page(file.name, onClose) { ImageView(file) }
         !code -> Page(

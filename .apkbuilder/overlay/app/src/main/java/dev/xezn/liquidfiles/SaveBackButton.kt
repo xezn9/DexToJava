@@ -52,7 +52,7 @@ private const val NECK = 13  // الجسر السائل بين الزرين
 private const val TIP = 14   // رؤوس الجسر قبل ما يتصل
 private const val COUNT = 15
 
-private class Track(private vararg val v: Float) {
+private class CheckTrack(private vararg val v: Float) {
     fun at(t: Float): Float {
         if (t <= v[0]) return v[1]
         var i = 2
@@ -67,21 +67,21 @@ private class Track(private vararg val v: Float) {
     }
 }
 
-private fun k(vararg v: Number) = Track(*FloatArray(v.size) { v[it].toFloat() })
+private fun k(vararg v: Number) = CheckTrack(*FloatArray(v.size) { v[it].toFloat() })
 private fun c(x: Number) = k(0, x)
 
-private class Segment(val duration: Int, private vararg val tracks: Track) {
+private class CheckSegment(val duration: Int, private vararg val tracks: CheckTrack) {
     init { require(tracks.size == COUNT) }
     fun at(t: Float) = FloatArray(COUNT) { tracks[it].at(t) }
 }
 
 // ───────────── الحالات الثابتة ─────────────
-private val RestBack = Segment(
+private val RestBack = CheckSegment(
     120,
     c(48), c(180), c(132), c(292), c(31), c(31), c(31),
     c(1), c(0), c(1), c(0), c(18), c(.8f), c(0), c(0)
 )
-private val RestCheck = Segment(
+private val RestCheck = CheckSegment(
     120,
     c(48), c(180), c(132), c(216), c(255), c(61), c(129),
     c(0), c(18), c(.8f), c(1), c(0), c(1), c(0), c(0)
@@ -89,12 +89,12 @@ private val RestCheck = Segment(
 
 // ───────────── لمسة الإصبع ─────────────
 private val PressGray = k(0, 31, 17, 43, 34, 58, 51, 68, 67, 74, 84, 76)
-private val PressBack = Segment(
+private val PressBack = CheckSegment(
     84,
     c(48), c(180), c(132), c(292), PressGray, PressGray, PressGray,
     k(0, 1, 17, .55f, 50, .75f, 67, 1), c(0), c(1), c(0), c(18), c(.8f), c(0), c(0)
 )
-private val PressCheck = Segment(
+private val PressCheck = CheckSegment(
     85,
     c(48), c(180), c(132), c(216), c(255),
     k(0, 61, 17, 67, 34, 77, 51, 81, 68, 85, 85, 86),
@@ -103,7 +103,7 @@ private val PressCheck = Segment(
 )
 
 // ───────────── تحرير ← صح ─────────────
-private val ToCheck = Segment(
+private val ToCheck = CheckSegment(
     520,
     // L
     k(0,48, 20,48, 51,46, 67,44, 84,40, 100,38, 117,36, 134,35, 151,34, 168,34, 185,35, 203,36,
@@ -136,7 +136,7 @@ private val ToCheck = Segment(
 )
 
 // ───────────── صح ← تحرير ─────────────
-private val ToBack = Segment(
+private val ToBack = CheckSegment(
     530,
     // L
     k(0,48, 15,47, 64,44, 81,42, 101,32, 119,30, 166,30, 200,31, 216,33, 232,39, 251,42, 267,44,
@@ -169,7 +169,7 @@ private val ToBack = Segment(
 )
 
 // ───────────── المشغّل ─────────────
-private class Player(start: Segment) {
+private class CheckPlayer(start: CheckSegment) {
     private var segment by mutableStateOf(start)
     private val time = Animatable(0f)
     private var from = start.at(0f)
@@ -189,7 +189,7 @@ private class Player(start: Segment) {
         return now
     }
 
-    suspend fun play(next: Segment) {
+    suspend fun play(next: CheckSegment) {
         from = values()
         time.snapTo(0f)
         segment = next
@@ -200,7 +200,7 @@ private class Player(start: Segment) {
 /** [check] = أكو تعديل، فيصير الزر صح */
 @Composable
 fun SaveBackButton(check: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val player = remember { Player(if (check) RestCheck else RestBack) }
+    val player = remember { CheckPlayer(if (check) RestCheck else RestBack) }
     var shown by remember { mutableStateOf(check) }
     val scope = rememberCoroutineScope()
     val click by rememberUpdatedState(onClick)
@@ -221,9 +221,7 @@ fun SaveBackButton(check: Boolean, onClick: () -> Unit, modifier: Modifier = Mod
         val shift = u * ((v[X0] + v[X1]) / 2f - CENTER)
         val shape = Modifier.absoluteOffset(x = shift).requiredSize(width, height)
 
-        GlassSurface(modifier = shape, shape = CircleShape) {
-            Canvas(Modifier.fillMaxSize()) { drawFill(v) }
-        }
+        GlassSurface(modifier = shape, shape = CircleShape) {}
 
         // سهم الرجوع ياخذ مكان كلمة "تحرير"
         Canvas(Modifier.fillMaxSize().content(v, TA, TB, TS, shift)) {
@@ -276,14 +274,6 @@ fun SaveBackButton(check: Boolean, onClick: () -> Unit, modifier: Modifier = Mod
 
 /** مركز الزر الدائري بوحدة الفيديو */
 private const val CENTER = 114f
-
-/** لون الزر فوق الزجاج: شفاف بحالة الرجوع (الرمادي 31) */
-private fun DrawScope.drawFill(v: FloatArray) {
-    val alpha = ((v[CR] - 31f) / 45f).coerceIn(0f, 1f)
-    if (alpha <= 0f) return
-    fun channel(i: Int) = v[i].toInt().coerceIn(0, 255)
-    drawRect(Color(channel(CR), channel(CG), channel(CB)), alpha = alpha)
-}
 
 /** الأيقونة تتحرك ويا مركز الزر مع الشفافية والتغبيش والحجم */
 private fun Modifier.content(v: FloatArray, alphaI: Int, blurI: Int, scaleI: Int, shift: androidx.compose.ui.unit.Dp) =
