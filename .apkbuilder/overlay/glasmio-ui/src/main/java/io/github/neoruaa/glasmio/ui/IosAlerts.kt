@@ -359,7 +359,7 @@ private fun AlertSurface(
                     innerShadows = innerShadows,
                     isDark = colors.isDark,
                     materialContext = materialContext,
-                    blurRadius = NavigationGlassMaterial.RegularMedium.frostRadius,
+                    blurRadius = NavigationGlassMaterial.RegularMedium.frostRadius * 0.4f,
                     appearance = appearance,
                     material = NavigationGlassMaterial.RegularMedium,
                     pressProgressState = pressProgress,

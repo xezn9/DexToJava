@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 class BottomMenuState {
     val hidden = Animatable(1f)
 
-    suspend fun show() = hidden.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 320f))
+    suspend fun show() = hidden.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.52f, stiffness = 150f))
     suspend fun hide() = hidden.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
 }
 
@@ -131,8 +131,8 @@ fun BottomMenu(
                         // الارتداد يتحول لتمدد بسيط من الأسفل، فما ترتفع القائمة عن مكانها
                         scaleY = 1f + (-v).coerceAtLeast(0f) * 0.6f
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                        val blur = v.coerceIn(0f, 1f) * 7.dp.toPx()
-                        renderEffect = if (blur > 0.5f) androidx.compose.ui.graphics.BlurEffect(blur, blur) else null
+                        val blur = v.coerceIn(0f, 1f) * 3.dp.toPx()
+                        renderEffect = if (blur > 0.5f) androidx.compose.ui.graphics.BlurEffect(blur, blur, androidx.compose.ui.graphics.TileMode.Decal) else null
                     }
                     .clip(RoundedCornerShape(topStart = 64.dp, topEnd = 64.dp))
                     .background(Color(0xFF121214))
