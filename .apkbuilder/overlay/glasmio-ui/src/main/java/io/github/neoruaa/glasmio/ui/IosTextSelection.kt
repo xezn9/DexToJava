@@ -116,6 +116,7 @@ data class GlasmioTextSelectionLabels(
  */
 @Composable
 fun GlasmioTextSelectionMenu(
+    onMoreChanged: (Boolean) -> Unit = {},
     selectionBounds: Rect,
     primaryActions: List<GlasmioCascadingMenuItem>,
     onDismiss: () -> Unit,
@@ -162,6 +163,7 @@ fun GlasmioTextSelectionMenu(
     LaunchedEffect(expanded) {
         if (!expanded) moreExpanded = false
     }
+    LaunchedEffect(moreExpanded) { onMoreChanged(moreExpanded) }
     BackHandler(enabled = expanded && !moreExpanded, onBack = onDismiss)
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { rootCoordinates = it }) {
         val root = rootCoordinates?.takeIf { it.isAttached } ?: return@BoxWithConstraints
@@ -236,6 +238,7 @@ fun GlasmioTextSelectionMenu(
                             .background(if (colors.isDark) Color(0xFF373737) else Color(0xFFEDEDED))
                             .clickable(enabled = expanded, interactionSource = null, indication = null, role = Role.Button) {
                                 editingHost?.menuOwnsFocus = true
+                                onMoreChanged(true)
                                 moreExpanded = true
                             },
                         contentAlignment = Alignment.Center,
@@ -372,7 +375,12 @@ fun GlasmioTextSelectionHost(
                 val actions = if (session != null) modernTextActions(session) else legacyTextActions(requireNotNull(legacy), labels, toolbar::hide)
                 val clipboard = listOf(TextContextMenuKeys.CutKey, TextContextMenuKeys.CopyKey, TextContextMenuKeys.PasteKey, TextContextMenuKeys.SelectAllKey)
                     .mapNotNull { key -> actions.firstOrNull { it.first == key } }
-                val primary = clipboard.ifEmpty { actions.take(3) }
+                val primary = clipboard.ifEmpty { actions.take(3) }.map { (key, item) ->
+                    val all = GlasmioSelectAll.handler
+                    if (key == TextContextMenuKeys.SelectAllKey && all != null && !GlasmioSelectAll.blocked) {
+                        key to item.copy(onClick = { toolbar.hide(); all() })
+                    } else key to item
+                }
                 val remaining = actions.filter { candidate -> primary.none { it.first == candidate.first } }.map { it.second }
                 val share = actions.firstOrNull { it.first == TextContextMenuKeys.CopyKey }?.second?.let { copy ->
                     GlasmioCascadingMenuItem("مشاركة", "square.and.arrow.up", onClick = {
@@ -391,7 +399,9 @@ fun GlasmioTextSelectionHost(
             } else null
             // Read the retained snapshot only during exit, so updating it after an
             // active composition does not schedule another composition.
-            val presentation = activePresentation ?: retainedPresentation
+            var moreOpen by remember { mutableStateOf(false) }
+            val presentation = if (moreOpen) retainedPresentation ?: activePresentation
+                else activePresentation ?: retainedPresentation
             SideEffect {
                 if (activePresentation != null) retainedPresentation = activePresentation
             }
@@ -404,7 +414,8 @@ fun GlasmioTextSelectionHost(
                     labels = labels,
                     backdrop = backdrop,
                     onToolbarBoundsChanged = { toolbarBounds = it },
-                    expanded = activePresentation != null,
+                    expanded = activePresentation != null || moreOpen,
+                    onMoreChanged = { moreOpen = it },
                     onClosed = {
                         if (toolbar.status == TextToolbarStatus.Hidden) {
                             retainedPresentation = null
@@ -511,4 +522,10 @@ private fun textActionSymbol(key: Any): String? = when (key) {
     TextContextMenuKeys.SelectAllKey -> "square.dashed"
     TextContextMenuKeys.AutofillKey -> "character"
     else -> null
+}
+
+/** شاشة تعرف كل النص (مثل محرر الأسطر) تستلم "تحديد الكل" بنفسها */
+object GlasmioSelectAll {
+    var handler: (() -> Unit)? = null
+    var blocked = false
 }

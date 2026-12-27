@@ -1,5 +1,6 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.ui.focus.onFocusChanged
 import android.content.Context
 import android.content.res.Resources
 import android.os.SystemClock
@@ -263,6 +264,16 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
             val screen = with(density) { context.resources.displayMetrics.widthPixels.toDp() }
             val width = with(density) { (longest * char * 1.15f).coerceAtMost(60000f).toDp() } + gutter + 40.dp
             androidx.compose.foundation.text.selection.SelectionContainer {
+            DisposableEffect(state) {
+                io.github.neoruaa.glasmio.ui.GlasmioSelectAll.handler = {
+                    state.editing = -1
+                    state.all = true
+                }
+                onDispose {
+                    io.github.neoruaa.glasmio.ui.GlasmioSelectAll.handler = null
+                    io.github.neoruaa.glasmio.ui.GlasmioSelectAll.blocked = false
+                }
+            }
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             fun copyAll(cut: Boolean) {
                 runCatching { clip.setText(androidx.compose.ui.text.AnnotatedString(state.text())) }
@@ -519,7 +530,10 @@ private fun Tool(icon: String, label: String, enabled: Boolean = true, tint: Col
 @Composable
 private fun Field(value: String, hint: String, modifier: Modifier, onSearch: (() -> Unit)? = null, onChange: (String) -> Unit) {
     BasicTextField(
-        value, onChange, modifier.padding(vertical = 10.dp), singleLine = true,
+        value, onChange,
+        modifier.onFocusChanged { io.github.neoruaa.glasmio.ui.GlasmioSelectAll.blocked = it.isFocused }
+            .padding(vertical = 10.dp),
+        singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
             imeAction = if (onSearch != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done,
         ),
