@@ -99,7 +99,7 @@ private fun openInChrome(context: android.content.Context, file: File) {
                 .setPackage("com.android.chrome")
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
-    }.onFailure { Toast.makeText(context, "تعذّر الفتح بكروم", Toast.LENGTH_SHORT).show() }
+    }.onFailure { GlassToast.show("تعذّر الفتح بكروم") }
 }
 
 /** استعراض وكود بنفس الزر، وتعديلاتك تبقى بين الوضعين */
@@ -341,7 +341,7 @@ private fun HtmlView(file: File, draft: String?) {
                     // إذا انهار محرك الصفحة ما ينغلق التطبيق وياه
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                         (view.parent as? ViewGroup)?.removeView(view)
-                        Toast.makeText(context, "الصفحة أثقل من المعاينة، افتحها ككود", Toast.LENGTH_LONG).show()
+                        GlassToast.show("الصفحة أثقل من المعاينة، افتحها ككود")
                         return true
                     }
                 }

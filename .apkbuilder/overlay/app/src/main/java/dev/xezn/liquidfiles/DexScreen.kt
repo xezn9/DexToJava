@@ -79,7 +79,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Toast.makeText(context, e.message ?: e.toString(), Toast.LENGTH_LONG).show()
+                GlassToast.show(e.message ?: e.toString())
             } finally {
                 busy = false
             }
@@ -93,7 +93,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                 latest to Dex.classes(latest).sorted()
             }
         }.onSuccess { source = it.first; classes = it.second; strings = null }
-            .onFailure { Toast.makeText(context, it.message ?: "تعذّرت القراءة", Toast.LENGTH_LONG).show() }
+            .onFailure { GlassToast.show(it.message ?: "تعذّرت القراءة") }
     }
     LaunchedEffect(tab, classes, strings) {
         if (tab == 2 && strings == null && classes != null)
@@ -212,7 +212,7 @@ fun DexScreen(file: File, readOnly: Boolean, onClose: () -> Unit) {
                                         items(recent.toList()) { name ->
                                             Text(name.substringAfterLast('/').removeSuffix(".smali"), color = DexBlue,
                                                 modifier = Modifier.background(Color(0x22FFFFFF), CircleShape).clickable {
-                                                    if (state.dirty) Toast.makeText(context, "احفظ أولاً", Toast.LENGTH_SHORT).show()
+                                                    if (state.dirty) GlassToast.show("احفظ أولاً")
                                                     else { panel = false; smali(name) }
                                                 }.padding(horizontal = 14.dp, vertical = 8.dp))
                                         }

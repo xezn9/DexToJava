@@ -37,7 +37,7 @@ object FileClipboard {
     fun paste(context: Context, folder: String?) {
         val file = source ?: return
         val app = context.applicationContext
-        fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+        fun toast(text: String) = GlassToast.show(text)
         if (busy) return
         if (folder == null) return toast("افتح المجلد اللي تريد تلصق بيه")
         if (Archive.isInside(folder) && (!Archive.canRemove(folder) || isRestricted(folder))) return toast("ما يمكن اللصق هنا")

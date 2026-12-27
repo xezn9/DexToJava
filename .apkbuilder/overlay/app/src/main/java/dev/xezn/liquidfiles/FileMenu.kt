@@ -42,7 +42,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 
 private class Action(val title: String, val icon: ImageVector?, val color: Long, val symbol: String? = null, val run: () -> Unit)
 
-private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+private fun toast(context: Context, text: String) = GlassToast.show(text)
 
 private fun uriOf(context: Context, file: File) =
     FileProvider.getUriForFile(context, "${context.packageName}.files", file)

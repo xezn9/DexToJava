@@ -44,10 +44,10 @@ fun ApkSaveDialog(apk: File?, onCancel: () -> Unit, onDone: () -> Unit) {
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { Archive.commit(context, target, signing) } }
                 .onSuccess {
-                    Toast.makeText(context, if (signing) "تم الحفظ والتوقيع" else "تم الحفظ", Toast.LENGTH_SHORT).show()
+                    GlassToast.show(if (signing) "تم الحفظ والتوقيع" else "تم الحفظ")
                     onDone()
                 }
-                .onFailure { Toast.makeText(context, it.message ?: "تعذّر الحفظ", Toast.LENGTH_LONG).show() }
+                .onFailure { GlassToast.show(it.message ?: "تعذّر الحفظ") }
             saving = false
         }
     }

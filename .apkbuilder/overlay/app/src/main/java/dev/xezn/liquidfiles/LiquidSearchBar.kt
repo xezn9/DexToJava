@@ -1,8 +1,5 @@
 package dev.xezn.liquidfiles
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -226,9 +223,7 @@ fun LiquidSearchBar(
             }
         }
 
-        // 0 = بحث، 1 = لصق
         val pasting = FileClipboard.source != null
-        val paste = animateFloatAsState(if (pasting) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "paste")
         LaunchedEffect(pasting) { if (pasting) expanded = false }
 
         if (split && measured) {
@@ -243,7 +238,7 @@ fun LiquidSearchBar(
             // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
             Row(
                 Modifier.follow { tick; morph.bStart to morph.bEnd }
-                    .graphicsLayer { tick; alpha = smooth((morph.split - .4f) / .6f); clip = true }
+                    .graphicsLayer { tick; alpha = smooth((morph.split - .4f) / .6f) }
                     .combinedClickable(
                         remember { MutableInteractionSource() }, null,
                         // الضغط المطول يلغي اللصق
@@ -253,21 +248,7 @@ fun LiquidSearchBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(with(density) { (morph.height * density.density).toDp() }), Alignment.Center) {
-                    // تدور وتتغبّش، وبنص الدوران تتبدل الأيقونة
-                    val p = paste.value
-                    val wave = sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())
-                    val swap = smooth((p - .35f) / .3f)
-                    Box(
-                        Modifier.graphicsLayer {
-                            rotationZ = 360f * p
-                            scaleX = 1f - .2f * wave
-                            scaleY = scaleX
-                        }.blur((9f * wave).dp, BlurredEdgeTreatment.Unbounded),
-                        Alignment.Center,
-                    ) {
-                        SfIcon(SfSymbol.Search, null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
-                        SfIcon("doc.on.clipboard", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 26.dp)
-                    }
+                    PasteDrop(pasting, morph.gap.dp, colors.accent, Modifier.fillMaxSize())
                     if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                 }
                 Text(

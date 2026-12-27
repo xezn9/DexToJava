@@ -249,6 +249,11 @@ private fun App(resumes: Int) {
         )
         // آخر شي حتى يطلع فوق المحرر والقائمة
         PasswordDialog()
+        GlassToast.Host(
+            backdrop,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
+        )
     }
     }
 }

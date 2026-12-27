@@ -357,10 +357,10 @@ fun TextEditor(file: File, readOnly: Boolean, state: CodeState, onClose: () -> U
                     // الملف الصغير ينحفظ بلحظة، فنخلي الحركة تبين
                     delay(MIN_SPIN_MS - (SystemClock.uptimeMillis() - start))
                     state.saved(id)
-                    Toast.makeText(context, "تم الحفظ", Toast.LENGTH_SHORT).show()
+                    GlassToast.show("تم الحفظ")
                     then()
                 }
-                .onFailure { if (it !is CancellationException) Toast.makeText(context, it.message ?: "تعذّر الحفظ", Toast.LENGTH_LONG).show() }
+                .onFailure { if (it !is CancellationException) GlassToast.show(it.message ?: "تعذّر الحفظ") }
             saving = false
         }
     }

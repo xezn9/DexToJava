@@ -91,7 +91,7 @@ internal fun open(context: Context, file: File) {
         context.startActivity(
             Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
-    }.onFailure { Toast.makeText(context, "لا يوجد تطبيق يفتح هذا الملف", Toast.LENGTH_SHORT).show() }
+    }.onFailure { GlassToast.show("لا يوجد تطبيق يفتح هذا الملف") }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -140,7 +140,7 @@ fun BrowserScreen(
             }
                 .onSuccess { onView(it.path, restricted) }
                 .onFailure {
-                    if (it !is CancellationException) Toast.makeText(context, "تعذّر فتح الملف", Toast.LENGTH_SHORT).show()
+                    if (it !is CancellationException) GlassToast.show("تعذّر فتح الملف")
                 }
             opening = false
         }
@@ -175,7 +175,7 @@ fun BrowserScreen(
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
                     if (!ShizukuAccess.connect()) {
-                        Toast.makeText(context, "شغّل تطبيق شيزوكو أولاً", Toast.LENGTH_SHORT).show()
+                        GlassToast.show("شغّل تطبيق شيزوكو أولاً")
                     }
                 }) { Text("اتصال") }
             }
