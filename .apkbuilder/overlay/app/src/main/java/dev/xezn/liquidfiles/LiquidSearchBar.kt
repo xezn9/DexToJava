@@ -9,14 +9,12 @@ import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -68,7 +66,6 @@ import kotlin.math.sin
 private const val HANDOFF = .002f
 
 /** الشريط مع قطرة البحث. [split] = القطرة منفصلة، و[onMerged] تُستدعى بعد ما ترجع وتلتحم. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiquidSearchBar(
     split: Boolean,
@@ -138,12 +135,14 @@ fun LiquidSearchBar(
     }
     fun wide() = pop() * (1f + wobble())
     fun tall() = pop() * (1f - wobble())
+    // حقل البحث المتمدد عريض، فيهتز أخف حتى ما يطلع برّه الشاشة
+    fun soft(value: Float) = 1f + (value - 1f) * (1f - .65f * morph.expand)
 
     fun publish() {
         if (!measured) return
         frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
-                if (i == 1) b.copy(w = b.w * wide(), h = b.h * tall()) else b
+                if (i == 1) b.copy(w = b.w * soft(wide()), h = b.h * soft(tall())) else b
             }.drop(if (plusReady()) 1 else 0), morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
@@ -288,7 +287,10 @@ fun LiquidSearchBar(
         }
 
         LaunchedEffect(turn) { snapshotFlow { turn.value to jelly.value }.collect { publish() } }
-        LaunchedEffect(pasting) { if (pasting) expanded = false }
+        LaunchedEffect(pasting) { if (pasting) {
+            expanded = false
+            menuOpen = false
+        } }
 
         // نفس قائمة زر السهم بشريط التحديد
         if (menuOpen) {
@@ -308,6 +310,7 @@ fun LiquidSearchBar(
                     useAccentIcons = false,
                     expandFromAnchor = if (rtl) Alignment.End else Alignment.Start,
                     itemHeight = 40.dp,
+                    runImmediately = true,
                 )
             }
         }
@@ -322,36 +325,52 @@ fun LiquidSearchBar(
                 ) {}
             }
             if (plus) {
+                // + يدور ويتغبش ويتحول لـ X أثناء النسخ أو القص
+                @Composable
+                fun PlusIcon() {
+                    val p = turn.value
+                    val swap = smooth((p - .35f) / .3f)
+                    Box(
+                        Modifier.graphicsLayer { rotationZ = 360f * p }
+                            .blur((5f * wave()).dp, BlurredEdgeTreatment.Unbounded),
+                        Alignment.Center,
+                    ) {
+                        SfIcon("plus", null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
+                        SfIcon("xmark", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 24.dp)
+                    }
+                }
                 val ready by remember { derivedStateOf { tick; plusReady() } }
                 if (ready) {
                     GlassSurface(
                         modifier = Modifier.follow { tick; morph.aStart to morph.aEnd }
                             .onGloballyPositioned { plusBounds = it.boundsInWindow() }
                             .glasmioMenuAnchor(menuAnchor)
-                            .semantics { contentDescription = "إنشاء" },
+                            .graphicsLayer { scaleX = wide(); scaleY = tall() }
+                            .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" },
                         backdrop = backdrop,
                         shape = CircleShape,
                         material = NavigationGlassMaterial.RegularMedium,
-                        onClick = { menuOpen = true },
-                    ) { SfIcon("plus", null, tint = colors.accent, size = 26.dp) }
+                        onClick = { if (pasting) FileClipboard.clear() else menuOpen = true },
+                    ) { PlusIcon() }
                 } else {
                     Box(
                         Modifier.follow { tick; morph.aStart to morph.aEnd }
-                            .graphicsLayer { tick; alpha = plusShow() },
+                            .graphicsLayer { tick; alpha = plusShow(); scaleX = wide(); scaleY = tall() },
                         Alignment.Center,
-                    ) { SfIcon("plus", null, tint = colors.accent, size = 26.dp) }
+                    ) { PlusIcon() }
                 }
             }
 
             // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
             Row(
                 Modifier.follow { tick; morph.bStart to morph.bEnd }
-                    .graphicsLayer { tick; alpha = smooth((morph.split - .4f) / .6f) }
-                    .combinedClickable(
-                        remember { MutableInteractionSource() }, null,
-                        // الضغط المطول يلغي اللصق
-                        onLongClick = { FileClipboard.clear() },
-                    ) { if (pasting) onPaste() else expanded = true }
+                    .graphicsLayer {
+                        tick
+                        alpha = smooth((morph.split - .4f) / .6f)
+                        scaleX = soft(wide())
+                        scaleY = soft(tall())
+                    }
+                    .clickable(remember { MutableInteractionSource() }, null) { if (pasting) onPaste() else expanded = true }
                     .semantics { contentDescription = if (pasting) "لصق" else "بحث" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -359,8 +378,7 @@ fun LiquidSearchBar(
                     val p = turn.value
                     val swap = smooth((p - .35f) / .3f)
                     Box(
-                        Modifier.graphicsLayer { scaleX = wide(); scaleY = tall() }
-                            .graphicsLayer { rotationZ = 360f * p }
+                        Modifier.graphicsLayer { rotationZ = 360f * p }
                             .blur((9f * wave()).dp, BlurredEdgeTreatment.Unbounded),
                         Alignment.Center,
                     ) {
