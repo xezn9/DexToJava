@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.flowOn
 private const val TYPING_DELAY_MS = 900L
 private const val MIN_ANIMATION_MS = 700L
 private const val MAX_RESULTS = 300
-private val Blue = Color(0xFF0A84FF)
+private val SearchBlue = Color(0xFF0A84FF)
 
 /** العنصر اللي نروحله من نتائج البحث ونضويه */
 object Reveal {
@@ -99,8 +99,8 @@ private fun Radar(modifier: Modifier) {
             repeat(3) { i ->
                 val p = (t + i / 3f) % 1f
                 val radius = size.minDimension / 2f * (.2f + .8f * p)
-                drawCircle(Blue.copy(alpha = .22f * (1f - p)), radius)
-                drawCircle(Blue.copy(alpha = .8f * (1f - p)), radius, style = Stroke(1.5.dp.toPx()))
+                drawCircle(SearchBlue.copy(alpha = .22f * (1f - p)), radius)
+                drawCircle(SearchBlue.copy(alpha = .8f * (1f - p)), radius, style = Stroke(1.5.dp.toPx()))
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
@@ -199,13 +199,13 @@ fun SearchScreen(folder: String, onPick: (File, Boolean) -> Unit, onClose: () ->
                 Modifier.weight(1f).height(52.dp).background(Color(0xFF1C1C1E), CircleShape).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SfIcon(SfSymbol.Search, null, tint = Blue, size = 22.dp)
+                SfIcon(SfSymbol.Search, null, tint = SearchBlue, size = 22.dp)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
                     if (query.isEmpty()) Text("بحث", color = Gray, fontSize = 17.sp)
                     BasicTextField(
                         query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
                         textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
-                        cursorBrush = SolidColor(Blue), singleLine = true,
+                        cursorBrush = SolidColor(SearchBlue), singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { now++; keyboard?.hide() }),
                     )
