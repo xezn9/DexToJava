@@ -56,6 +56,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private const val HANDOFF = .002f
+
 /** الشريط مع قطرة البحث. [split] = القطرة منفصلة، و[onMerged] تُستدعى بعد ما ترجع وتلتحم. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -223,7 +225,8 @@ fun LiquidSearchBar(
                     }
                     .graphicsLayer {
                         tick
-                        alpha = 1f - smooth(morph.expand / .08f)
+                        // تبديل مباشر بدون تلاشي متقاطع، حتى ما تومض الأيقونات أو تبين مكررة
+                        alpha = if (morph.expand > HANDOFF) 0f else 1f
                     },
             ) {
                 CompositionLocalProvider(
@@ -327,8 +330,7 @@ private fun BoxScope.LeavingTab(
     if (iconHome == null || labelHome == null) return
     val density = LocalDensity.current
     // الأبعد عن الزر يختفي أولاً
-    fun gone() = smooth((morph.expand - (count - 1 - index) * .14f) / .5f)
-    val blur by remember(morph, index) { derivedStateOf { tick(); 12f * gone() } }
+    fun gone() = smooth((morph.expand - .25f - (count - 1 - index) * .1f) / .45f)
 
     // الارتفاع ثابت للكل، وبس المختارة تنزل باتجاه واحد لمركز الزر
     fun Modifier.ride(home: Offset, toButton: Boolean) = align(AbsoluteAlignment.TopLeft)
@@ -352,12 +354,8 @@ private fun BoxScope.LeavingTab(
         }
         .graphicsLayer {
             tick()
-            alpha = smooth(morph.expand / .08f) * (1f - if (selected) 0f else gone())
+            alpha = if (morph.expand > HANDOFF) 1f - (if (selected) 0f else gone()) else 0f
         }
-        .then(
-            if (selected) Modifier
-            else Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded),
-        )
 
     // نفس إعدادات أيقونة الشريط الأصلية حتى ما يتغير شكلها
     SfIcon(

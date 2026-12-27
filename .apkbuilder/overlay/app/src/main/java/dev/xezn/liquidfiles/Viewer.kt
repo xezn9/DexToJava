@@ -107,7 +107,6 @@ private fun openInChrome(context: android.content.Context, file: File) {
 private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose: () -> Unit) {
     val context = LocalContext.current
     var code by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf<File?>(null) }
     var run by remember { mutableIntStateOf(0) }
     var request by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
@@ -163,7 +162,7 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
                     }
                     listOf(
-                        Triple("square.and.arrow.up", "مشاركة") { sharing = latest(context, file, state) },
+                        Triple("square.and.arrow.up", "مشاركة") { Share.file(context, latest(context, file, state)) },
                         Triple("safari", "فتح في المتصفح") { openInChrome(context, latest(context, file, state)) },
                     ).forEach { (icon, label, action) ->
                         Row(
@@ -178,7 +177,6 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
                 }
             } }) { menu = it }
         }
-        sharing?.let { ShareSheet(it) { sharing = null } }
     }
 }
 

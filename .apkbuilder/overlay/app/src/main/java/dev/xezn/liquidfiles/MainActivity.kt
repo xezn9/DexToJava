@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         // ننظف النسخ المؤقتة من الأرشيفات
         if (savedInstanceState == null) File(cacheDir, "archive").deleteRecursively()
         ShizukuAccess.start()
+        io.github.neoruaa.glasmio.ui.GlasmioShareText.handler = Share::text
         setContent {
             GlasmioTheme(isDark = true) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -70,7 +71,10 @@ class MainActivity : ComponentActivity() {
                     GlasmioTextSelectionHost(
                         labels = GlasmioTextSelectionLabels("قص", "نسخ", "لصق", "اختيار الكل", "ملء تلقائي", "المزيد"),
                         backdrop = rememberCanvasBackdrop { drawRect(Color(0xFF1F1F1F)) },
-                    ) { App(resumes.intValue) }
+                    ) {
+                        App(resumes.intValue)
+                        Share.Host()
+                    }
                 }
             }
         }

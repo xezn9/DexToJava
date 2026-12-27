@@ -389,13 +389,28 @@ fun GlasmioTextSelectionHost(
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             val text = context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.primaryClip?.getItemAt(0)?.text?.toString() ?: return@postDelayed
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
-                            context.startActivity(android.content.Intent.createChooser(send, null))
+                            val custom = GlasmioShareText.handler
+                            if (custom != null) custom(text) else context.startActivity(android.content.Intent.createChooser(
+                                android.content.Intent(android.content.Intent.ACTION_SEND)
+                                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text),
+                                null,
+                            ))
                         }, 200)
                     })
                 }
-                TextSelectionToolbarPresentation(screenBounds, primary.map { it.second }, remaining + additionalItems + listOfNotNull(share))
+                val cut = GlasmioSelectionCut.handler
+                val copy = actions.firstOrNull { it.first == TextContextMenuKeys.CopyKey }?.second
+                val extra = if (cut == null || copy == null || actions.any { it.first == TextContextMenuKeys.CutKey }) null
+                else GlasmioCascadingMenuItem(labels.cut, "scissors", onClick = {
+                    copy.onClick()
+                    toolbar.hide()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        val text = context.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.primaryClip?.getItemAt(0)?.text?.toString() ?: return@postDelayed
+                        cut(text, screenBounds.top)
+                    }, 200)
+                })
+                TextSelectionToolbarPresentation(screenBounds, listOfNotNull(extra) + primary.map { it.second }, remaining + additionalItems + listOfNotNull(share))
             } else null
             // Read the retained snapshot only during exit, so updating it after an
             // active composition does not schedule another composition.
@@ -528,4 +543,14 @@ private fun textActionSymbol(key: Any): String? = when (key) {
 object GlasmioSelectAll {
     var handler: (() -> Unit)? = null
     var blocked = false
+}
+
+/** محرر يقدر يحذف التحديد: يستلم النص المنسوخ ومكان أعلاه على الشاشة */
+object GlasmioSelectionCut {
+    var handler: ((String, Float) -> Unit)? = null
+}
+
+/** التطبيق يعرض ورقة المشاركة الخاصة بيه بدل ورقة النظام */
+object GlasmioShareText {
+    var handler: ((String) -> Unit)? = null
 }

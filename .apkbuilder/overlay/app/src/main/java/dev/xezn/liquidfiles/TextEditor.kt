@@ -1,5 +1,7 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.onFocusChanged
 import android.content.Context
 import android.content.res.Resources
@@ -136,6 +138,40 @@ class CodeState {
         undo.add(c)
     }
 
+    /** يحذف النص المحدد. إذا متكرر ناخذ الأقرب للسطر [near] */
+    fun cut(selected: String, near: Int): Boolean {
+        val wanted = selected.replace("\r", "").replace("\n", "")
+        if (wanted.isEmpty()) return false
+        // نطابق بدون نهايات الأسطر، لأن التحديد ممكن يجي بيها أو بدونها
+        val starts = IntArray(lines.size)
+        val flat = StringBuilder()
+        lines.forEachIndexed { i, line -> starts[i] = flat.length; flat.append(line) }
+        fun lineAt(at: Int): Int {
+            var low = 0
+            var high = lines.lastIndex
+            while (low < high) {
+                val mid = (low + high + 1) / 2
+                if (starts[mid] <= at) low = mid else high = mid - 1
+            }
+            return low
+        }
+        var best = -1
+        var distance = Int.MAX_VALUE
+        var at = flat.indexOf(wanted)
+        while (at >= 0) {
+            val away = kotlin.math.abs(lineAt(at) - near)
+            if (away < distance) { best = at; distance = away }
+            at = flat.indexOf(wanted, at + 1)
+        }
+        if (best < 0) return false
+        val first = lineAt(best)
+        val last = lineAt(best + wanted.length - 1)
+        val rest = lines[first].substring(0, best - starts[first]) + lines[last].substring(best + wanted.length - starts[last])
+        editing = -1
+        edit(first, last - first + 1, listOf(rest))
+        return true
+    }
+
     fun focus(line: Int, column: Int) {
         editing = line
         field = TextFieldValue(Z + lines[line], TextRange(column.coerceIn(0, lines[line].length) + 1))
@@ -263,15 +299,27 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
         ) {
             val screen = with(density) { context.resources.displayMetrics.widthPixels.toDp() }
             val width = with(density) { (longest * char * 1.15f).coerceAtMost(60000f).toDp() } + gutter + 40.dp
-            androidx.compose.foundation.text.selection.SelectionContainer {
-            DisposableEffect(state) {
+            // تغييره يمسح التحديد القديم بعد القص أو تحديد الكل
+            var epoch by remember { mutableIntStateOf(0) }
+            var listTop by remember { mutableFloatStateOf(0f) }
+            DisposableEffect(state, state.locked) {
                 io.github.neoruaa.glasmio.ui.GlasmioSelectAll.handler = {
                     state.editing = -1
                     state.all = true
+                    epoch++
+                }
+                io.github.neoruaa.glasmio.ui.GlasmioSelectionCut.handler = if (state.locked) null else { text, top ->
+                    val y = top - listTop
+                    val items = state.list.layoutInfo.visibleItemsInfo
+                    val near = items.lastOrNull { it.offset - state.list.layoutInfo.viewportStartOffset <= y } ?: items.firstOrNull()
+                    if (state.cut(text, near?.index ?: 0)) GlassToast.show("تم القص")
+                    else GlassToast.show("تم النسخ، بس تعذّر حذف التحديد")
+                    epoch++
                 }
                 onDispose {
                     io.github.neoruaa.glasmio.ui.GlasmioSelectAll.handler = null
                     io.github.neoruaa.glasmio.ui.GlasmioSelectAll.blocked = false
+                    io.github.neoruaa.glasmio.ui.GlasmioSelectionCut.handler = null
                 }
             }
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -295,8 +343,10 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                     io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec("إلغاء", { state.all = false }, io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole.Cancel),
                 ),
             )
+            key(epoch) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
             LazyColumn(
-                Modifier.width(maxOf(width, screen)).fillMaxHeight(), state.list,
+                Modifier.width(maxOf(width, screen)).fillMaxHeight().onGloballyPositioned { listTop = it.positionOnScreen().y }, state.list,
                 contentPadding = PaddingValues(top = top, bottom = 110.dp),
             ) {
                 items(state.lines.size) { i ->
@@ -336,6 +386,7 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                         }
                     }
                 }
+            }
             }
             }
         }

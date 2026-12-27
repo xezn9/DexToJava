@@ -2,7 +2,6 @@ package dev.xezn.liquidfiles
 
 import android.content.Context
 import android.content.Intent
-import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,17 +54,6 @@ private fun install(context: Context, file: File) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
     }.onFailure { toast(context, "تعذّر التثبيت") }
-}
-
-private fun share(context: Context, file: File) {
-    runCatching {
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-        val send = Intent(Intent.ACTION_SEND)
-            .setType(mime)
-            .putExtra(Intent.EXTRA_STREAM, uriOf(context, file))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "مشاركة"))
-    }.onFailure { toast(context, "تعذّرت المشاركة") }
 }
 
 /** ما يكتب فوق ملف موجود: name.zip ثم name (1).zip */
@@ -191,7 +179,7 @@ fun FileMenu(
             add(Action("تثبيت", Icons.Rounded.InstallMobile, 0xFF30C759) { withReadable(::install) })
         }
         add(Action("فتح", Icons.Rounded.FileOpen, 0xFF0A84FF) { openInside() })
-        add(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { withReadable(::share) })
+        add(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { withReadable(Share::file) })
         if (file.extension.equals("apk", true) && !restricted && !Archive.isInside(file.path)) {
             add(Action("توقيع APK", Icons.Rounded.VerifiedUser, 0xFF00C7BE) {
                 work("تم التوقيع") {
