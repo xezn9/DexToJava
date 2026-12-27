@@ -27,6 +27,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,28 +96,21 @@ private fun search(context: Context, root: String, wanted: String): Flow<List<Hi
     emit(found.toList())
 }.flowOn(Dispatchers.IO)
 
-/** عدسة تدور داخل موجات */
+/** مؤشر انتظار بسيط بنفس ستايل iOS */
 @Composable
-private fun Radar(modifier: Modifier) {
-    val loop = rememberInfiniteTransition(label = "radar")
-    val t by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
-    Box(modifier, Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            repeat(3) { i ->
-                val p = (t + i / 3f) % 1f
-                val radius = size.minDimension / 2f * (.2f + .8f * p)
-                drawCircle(SearchBlue.copy(alpha = .22f * (1f - p)), radius)
-                drawCircle(SearchBlue.copy(alpha = .8f * (1f - p)), radius, style = Stroke(1.5.dp.toPx()))
+private fun WaitSpinner(modifier: Modifier) {
+    val loop = rememberInfiniteTransition(label = "spinner")
+    val step by loop.animateFloat(0f, 8f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "step")
+    Canvas(modifier) {
+        val head = step.toInt() % 8
+        repeat(8) { i ->
+            rotate(i * 45f) {
+                drawLine(
+                    Gray.copy(alpha = 1f - ((head - i + 8) % 8) * .11f),
+                    Offset(center.x, size.height * .06f), Offset(center.x, size.height * .3f),
+                    strokeWidth = size.width * .09f, cap = StrokeCap.Round,
+                )
             }
-        }
-        BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
-            val angle = t * 2f * Math.PI.toFloat()
-            val orbit = maxWidth * .09f
-            SfIcon(
-                SfSymbol.Search, null,
-                Modifier.offset(orbit * cos(angle), orbit * sin(angle)),
-                tint = Color.White, size = maxWidth * .26f,
-            )
         }
     }
 }
@@ -222,7 +218,7 @@ fun SearchResults(folder: String, query: String, submit: Int, onPick: (File, Boo
         TopBlur(height = 80.dp) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
                 when {
-                    searching && results.isEmpty() -> Radar(Modifier.padding(bottom = bottom).size(180.dp))
+                    searching && results.isEmpty() -> WaitSpinner(Modifier.padding(bottom = bottom).size(34.dp))
                     done && results.isEmpty() -> Text("ما لكينا شي", Modifier.padding(bottom = bottom), color = Gray, fontSize = 16.sp)
                     results.isEmpty() -> Text("اكتب اسم الملف أو المجلد", Modifier.padding(bottom = bottom), color = Gray, fontSize = 15.sp)
                     else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = bottom)) {
@@ -255,8 +251,11 @@ fun SearchResults(folder: String, query: String, submit: Int, onPick: (File, Boo
             verticalArrangement = Arrangement.Center,
         ) {
             Text("البحث في $place", color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (searching || done) Text("${results.size} نتيجة", color = Gray, fontSize = 12.sp)
+            if (searching || done) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${results.size} نتيجة", color = Gray, fontSize = 12.sp)
+                // مؤشر صغير يم العدد طول ما البحث مستمر
+                if (searching && results.isNotEmpty()) WaitSpinner(Modifier.padding(start = 6.dp).size(14.dp))
+            }
         }
-        if (searching && results.isNotEmpty()) Radar(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom).size(56.dp))
     }
 }

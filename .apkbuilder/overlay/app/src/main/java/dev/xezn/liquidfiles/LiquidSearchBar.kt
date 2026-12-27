@@ -116,10 +116,11 @@ fun LiquidSearchBar(
     fun entering() = if (plusNow && !entered) 0f else enter.value
     // بعد ما تستقر الحركة يستلم زر زجاجي عادي (مثل زر الرجوع) مكان القطرة
     val button by remember { derivedStateOf { tick; plusNow && morph.idle && morph.mode == SearchMode.Search } }
-    val choosing = plus && selectCount >= 2
+    var selectOpen by remember { mutableStateOf(false) }
+    // التحديد يتغير فوراً، بس الأزرار تنفصل بعد ما تنسد القائمة حتى ما تقفز الحركة
+    val choosing = plus && (selectCount >= 2 || selectOpen)
     // نفس الشي لزر التحديد بعد ما يكتمل الاندماج
     val selectButton by remember { derivedStateOf { tick; plusNow && morph.idle && morph.mode == SearchMode.Select } }
-    var selectOpen by remember { mutableStateOf(false) }
     var fieldBounds by remember { mutableStateOf<Rect?>(null) }
     val selectAnchor = rememberGlasmioMenuAnchorState()
     // true من يبدي الاندماج لحد ما يستقر الرجوع، حتى ارتداد فتح البحث العادي ما ينحسب اندماج
@@ -230,6 +231,7 @@ fun LiquidSearchBar(
             }
         } else {
             menuOpen = false
+            selectOpen = false
             entered = false
             enter.snapTo(1f)
             expanded = false
