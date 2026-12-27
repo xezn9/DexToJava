@@ -182,6 +182,7 @@ private fun App(resumes: Int) {
                     .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp),
                 modifier = Modifier.fillMaxSize(),
                 onMerged = {},
+                onPaste = { FileClipboard.paste(context, path.takeIf { inBrowser }) },
             ) {
                 GlasmioNavigationBar(
                     items = tabs,

@@ -341,6 +341,84 @@ object Archive {
         revision.intValue++
     }
 
+    /** يطلع ملف أو مجلد كامل من الأرشيف إلى out */
+    @Synchronized
+    fun export(context: Context, path: String, isDir: Boolean, out: File) {
+        val layer = resolve(context, path).last()
+        val inner = layer.inner
+        if (isDir) check(out.mkdirs() || out.isDirectory) { "تعذّرت الكتابة" }
+        fun wanted(name: String?) = under(name, inner)
+        fun target(name: String) = File(out.path + name.removePrefix(inner)).also { it.parentFile!!.mkdirs() }
+        when (kind(layer.file)) {
+            "zip" -> net.lingala.zip4j.ZipFile(layer.file, passwords[layer.key]).use { zip ->
+                for (header in zip.fileHeaders) {
+                    val name = clean(header.fileName) ?: continue
+                    if (!wanted(name)) continue
+                    if (header.isDirectory) { target(name).mkdirs(); continue }
+                    if (header.isEncrypted && passwords[layer.key] == null) throw NeedPassword(layer.key, false)
+                    guard(layer.key, header.isEncrypted) {
+                        zip.getInputStream(header).use { input -> target(name).outputStream().use { input.copyTo(it) } }
+                    }
+                }
+            }
+            "7z" -> guard(layer.key, passwords.containsKey(layer.key)) {
+                sevenZ(layer.file, layer.key).use { seven ->
+                    for (entry in seven.entries) {
+                        val name = clean(entry.name) ?: continue
+                        if (!wanted(name)) continue
+                        if (entry.isDirectory) target(name).mkdirs()
+                        else target(name).outputStream().use { o ->
+                            if (entry.hasStream()) seven.getInputStream(entry).use { it.copyTo(o) }
+                        }
+                    }
+                }
+            }
+            else -> for (entry in entries(layer.file, layer.key)) {
+                if (!entry.isDir && wanted(entry.path)) {
+                    extractEntry(context, layer.file, layer.key, entry.path).copyTo(target(entry.path), overwrite = true)
+                }
+            }
+        }
+    }
+
+    /** يضيف ملف أو مجلد داخل مجلد بالأرشيف باسم name */
+    @Synchronized
+    fun add(context: Context, folder: String, content: File, name: String): Unit = staged(context, folder) {
+        val layers = resolve(context, folder)
+        val last = layers.last()
+        val base = if (last.inner.isEmpty()) name else "${last.inner}/$name"
+        val items = content.walkTopDown().onFail { _, e -> throw e }.map {
+            val rel = it.relativeTo(content).invariantSeparatorsPath
+            (if (rel.isEmpty()) base else "$base/$rel") to it
+        }.toList()
+        update(last) { work ->
+            if (kind(work) == "7z") rewrite7z(work, last.key, "", "", null, items)
+            else net.lingala.zip4j.ZipFile(work, passwords[last.key]).use { zip ->
+                val locked = zip.fileHeaders.firstOrNull { it.isEncrypted }
+                if (locked != null && passwords[last.key] == null) throw NeedPassword(last.key, false)
+                for ((entry, file) in items) {
+                    val params = locked?.let { parameters(it) } ?: ZipParameters()
+                    // أندرويد يريد هذني بدون ضغط
+                    params.compressionMethod =
+                        if (entry == "resources.arsc" || entry.endsWith(".so")) CompressionMethod.STORE else CompressionMethod.DEFLATE
+                    if (file.isDirectory) {
+                        params.fileNameInZip = "$entry/"
+                        zip.addStream(java.io.ByteArrayInputStream(ByteArray(0)), params)
+                    } else {
+                        params.fileNameInZip = entry
+                        zip.addFile(file, params)
+                    }
+                }
+            }
+        }
+        var source = last.file
+        for (layer in layers.dropLast(1).asReversed()) {
+            update(layer) { work -> replaceEntry(work, layer.key, layer.inner, source) }
+            source = layer.file
+        }
+        revision.intValue++
+    }
+
     /** نشتغل على نسخة ثم نبدل الأصلي، حتى ما يتلف إذا فشل شي */
     private fun update(layer: Layer, block: (File) -> Unit) {
         val dir = File(layer.file.absoluteFile.parentFile, ".edit-${System.nanoTime()}")
@@ -403,7 +481,7 @@ object Archive {
     }
 
     /** 7z ما ينعدل بمكانه فنكتبه من جديد */
-    private fun rewrite7z(work: File, key: String, inner: String, newPath: String?, content: File?) {
+    private fun rewrite7z(work: File, key: String, inner: String, newPath: String?, content: File?, extra: List<Pair<String, File>> = emptyList()) {
         val result = File(work.parentFile, "new.7z")
         val password = passwords[key]
         guard(key, password != null) {
@@ -427,6 +505,21 @@ object Archive {
                         if (entry.hasLastModifiedDate) copy.lastModifiedDate = entry.lastModifiedDate
                         out.putArchiveEntry(copy)
                         input?.use {
+                            while (true) {
+                                val n = it.read(buffer)
+                                if (n < 0) break
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                        out.closeArchiveEntry()
+                    }
+                    for ((name, file) in extra) {
+                        val added = SevenZArchiveEntry()
+                        added.name = name
+                        added.isDirectory = file.isDirectory
+                        added.lastModifiedDate = java.util.Date(file.lastModified())
+                        out.putArchiveEntry(added)
+                        if (file.isFile) file.inputStream().use {
                             while (true) {
                                 val n = it.read(buffer)
                                 if (n < 0) break

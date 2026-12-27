@@ -47,7 +47,7 @@ private class Entry(val file: File, val isDir: Boolean, val info: String)
 private val cache = HashMap<String, List<Entry>>()
 
 /** أندرويد يمنع هذني المجلدين حتى ويه إذن كل الملفات */
-private fun isRestricted(path: String) = listOf("data", "obb").any {
+internal fun isRestricted(path: String) = listOf("data", "obb").any {
     val dir = "${storageRoot.path}/Android/$it"
     path == dir || path.startsWith("$dir/")
 }
@@ -110,7 +110,7 @@ fun BrowserScreen(
     var selected by remember(path) { mutableStateOf<Entry?>(null) }
     var changes by remember(path) { mutableIntStateOf(0) }
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue) {
+        produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue, FileClipboard.revision) {
             if (allowed && (!restricted || ready)) {
                 runCatching { withPassword { withContext(Dispatchers.IO) { load(context, path) } } }
                     .onSuccess {
