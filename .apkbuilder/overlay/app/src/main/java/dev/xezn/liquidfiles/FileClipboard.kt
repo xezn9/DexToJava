@@ -70,7 +70,10 @@ object FileClipboard {
         }
     }
 
-    private fun names(context: Context, folder: String): Set<String> = when {
+    /** يحدّث القائمة المفتوحة */
+    fun touch() { revision++ }
+
+    internal fun names(context: Context, folder: String): Set<String> = when {
         Archive.isInside(folder) -> Archive.list(context, folder).map { it.name }.toSet()
         isRestricted(folder) -> ShizukuAccess.listAll(folder).map { it.name }.toSet()
         else -> File(folder).list().orEmpty().toSet()

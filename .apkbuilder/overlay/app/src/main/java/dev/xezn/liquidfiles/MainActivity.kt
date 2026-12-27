@@ -98,6 +98,7 @@ private fun App(resumes: Int) {
     val compact = remember { mutableFloatStateOf(0f) }
     val backdrop = rememberLayerBackdrop()
     val inBrowser = selected == 1 && path != null
+    var creating by remember { mutableStateOf<CreateRequest?>(null) }
     // الملف المفتوح بالمحرر أو العارض
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingReadOnly by rememberSaveable { mutableStateOf(false) }
@@ -186,6 +187,8 @@ private fun App(resumes: Int) {
                     .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp),
                 modifier = Modifier.fillMaxSize(),
                 onMerged = {},
+                plus = inBrowser,
+                onCreate = { isDir -> path?.let { creating = CreateRequest(it, isDir) } },
                 onPaste = { FileClipboard.paste(context, path.takeIf { inBrowser }) },
             ) {
                 GlasmioNavigationBar(
@@ -218,6 +221,7 @@ private fun App(resumes: Int) {
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
+            CreateDialog(creating) { creating = null }
           }
         }
         // الملف يدخل من اليسار ويطلع لليسار، مثل المجلدات

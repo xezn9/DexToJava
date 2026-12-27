@@ -1,5 +1,14 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -70,6 +79,9 @@ fun LiquidSearchBar(
     modifier: Modifier = Modifier,
     onMerged: () -> Unit,
     onPaste: () -> Unit = {},
+    /** داخل المجلدات: الشريط يتقلص لزر + والبحث يتمدد تلقائياً */
+    plus: Boolean = false,
+    onCreate: (isDir: Boolean) -> Unit = {},
     bar: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -79,6 +91,14 @@ fun LiquidSearchBar(
     val frame = remember { mutableStateOf<DropFrame?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
+    val plusNow by rememberUpdatedState(plus)
+    val plusAmount = animateFloatAsState(if (plus) 1f else 0f, tween(220), label = "plus")
+    var menuOpen by remember { mutableStateOf(false) }
+    var plusBounds by remember { mutableStateOf<Rect?>(null) }
+    val menuAnchor = rememberGlasmioMenuAnchorState()
+    // بعد ما تستقر الحركة يستلم زر زجاجي حقيقي مكان القطرة، حتى يتحول لقائمة
+    fun plusReady() = plusNow && morph.idle && morph.mode == SearchMode.Search
+    fun plusShow() = plusAmount.value * smooth((morph.expand - .4f) / .6f)
     var originX by remember { mutableFloatStateOf(0f) }
     var originY by remember { mutableFloatStateOf(0f) }
     var measured by remember { mutableStateOf(false) }
@@ -124,18 +144,26 @@ fun LiquidSearchBar(
         frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
                 if (i == 1) b.copy(w = b.w * wide(), h = b.h * tall()) else b
-            }, morph.smoothness(), morph.height, density.density,
+            }.drop(if (plusReady()) 1 else 0), morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
         tick++
     }
 
-    LaunchedEffect(split, expanded, measured) {
+    LaunchedEffect(plus) {
+        if (!plus) {
+            menuOpen = false
+            expanded = false
+        }
+        publish()
+    }
+
+    LaunchedEffect(split, expanded, measured, plus) {
         if (!measured) return@LaunchedEffect
         if (!split) expanded = false
         val next = when {
             !split -> SearchMode.Bar
-            expanded -> SearchMode.Search
+            expanded || plus -> SearchMode.Search
             else -> SearchMode.Split
         }
         if (!split && morph.mode == SearchMode.Bar && morph.idle) merged()
@@ -254,6 +282,7 @@ fun LiquidSearchBar(
                     originX = originX,
                     originY = originY,
                     rtl = rtl,
+                    fade = { if (item.key == selectedKey) 1f - plusShow() else 1f },
                 )
             }
         }
@@ -261,15 +290,59 @@ fun LiquidSearchBar(
         LaunchedEffect(turn) { snapshotFlow { turn.value to jelly.value }.collect { publish() } }
         LaunchedEffect(pasting) { if (pasting) expanded = false }
 
+        // نفس قائمة زر السهم بشريط التحديد
+        if (menuOpen) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                GlasmioCascadingMenu(
+                    anchorBounds = plusBounds,
+                    items = listOf(
+                        GlasmioCascadingMenuItem("إنشاء ملف", "doc.badge.plus", onClick = { onCreate(false) }),
+                        GlasmioCascadingMenuItem("إنشاء مجلد", "folder.badge.plus", onClick = { onCreate(true) }),
+                    ),
+                    title = "إنشاء",
+                    expandedDescription = "مفتوحة",
+                    collapsedDescription = "مغلقة",
+                    onDismiss = { menuOpen = false },
+                    backdrop = backdrop,
+                    menuAnchorState = menuAnchor,
+                    useAccentIcons = false,
+                    expandFromAnchor = if (rtl) Alignment.End else Alignment.Start,
+                    itemHeight = 40.dp,
+                )
+            }
+        }
+
         if (split && measured) {
             // زر التبويب الحالي بعد تقلص الشريط
-            if (expanded) {
+            if (expanded && !plus) {
                 Box(
                     Modifier.follow { tick; morph.aStart to morph.aEnd }
                         .clickable(remember { MutableInteractionSource() }, null) { expanded = false }
                         .semantics { contentDescription = "رجوع للشريط" },
                 ) {}
             }
+            if (plus) {
+                val ready by remember { derivedStateOf { tick; plusReady() } }
+                if (ready) {
+                    GlassSurface(
+                        modifier = Modifier.follow { tick; morph.aStart to morph.aEnd }
+                            .onGloballyPositioned { plusBounds = it.boundsInWindow() }
+                            .glasmioMenuAnchor(menuAnchor)
+                            .semantics { contentDescription = "إنشاء" },
+                        backdrop = backdrop,
+                        shape = CircleShape,
+                        material = NavigationGlassMaterial.RegularMedium,
+                        onClick = { menuOpen = true },
+                    ) { SfIcon("plus", null, tint = colors.accent, size = 26.dp) }
+                } else {
+                    Box(
+                        Modifier.follow { tick; morph.aStart to morph.aEnd }
+                            .graphicsLayer { tick; alpha = plusShow() },
+                        Alignment.Center,
+                    ) { SfIcon("plus", null, tint = colors.accent, size = 26.dp) }
+                }
+            }
+
             // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
             Row(
                 Modifier.follow { tick; morph.bStart to morph.bEnd }
@@ -297,7 +370,7 @@ fun LiquidSearchBar(
                     if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                 }
                 Text(
-                    "بحث",
+                    if (pasting) "لصق" else "بحث",
                     color = colors.accent,
                     maxLines = 1,
                     softWrap = false,
@@ -326,6 +399,7 @@ private fun BoxScope.LeavingTab(
     originX: Float,
     originY: Float,
     rtl: Boolean,
+    fade: () -> Float,
 ) {
     if (iconHome == null || labelHome == null) return
     val density = LocalDensity.current
@@ -354,7 +428,7 @@ private fun BoxScope.LeavingTab(
         }
         .graphicsLayer {
             tick()
-            alpha = if (morph.expand > HANDOFF) 1f - (if (selected) 0f else gone()) else 0f
+            alpha = if (morph.expand > HANDOFF) (1f - (if (selected) 0f else gone())) * fade() else 0f
         }
 
     // نفس إعدادات أيقونة الشريط الأصلية حتى ما يتغير شكلها
