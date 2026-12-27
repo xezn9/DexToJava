@@ -260,6 +260,8 @@ private fun App(resumes: Int) {
                             )
                         },
                         title = "فرز حسب",
+                        expandedDescription = "مفتوحة",
+                        collapsedDescription = "مغلقة",
                         // عنوان يوضح إن هاي قائمة الفرز
                         headerContentHeight = 26.dp,
                         headerContent = {
