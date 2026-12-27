@@ -403,6 +403,8 @@ private fun open(context: Context, file: File, readOnly: Boolean, state: CodeSta
     state.locked = readOnly || orphan || strict == null
     state.note = if (strict == null) "ترميز غير UTF-8: للقراءة فقط" else if (state.locked) "للقراءة فقط" else if (isBinary) "XML ثنائي" else null
     state.set(strict ?: String(bytes))
+    // ملف فارغ: نبدي الكتابة مباشرة ويطلع الكيبورد
+    if (bytes.isEmpty() && !state.locked) state.focus(0, 0)
 }
 
 private fun write(context: Context, file: File, state: CodeState, text: String) {

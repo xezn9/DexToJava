@@ -67,15 +67,24 @@ private fun isText(file: File): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
+/** ملف فارغ أو نصي: ينفع يتعدل بالمحرر */
+fun isEditable(file: File) = file.length() == 0L || isText(file)
+
 fun canView(file: File) = isImage(file.name) || isHtml(file.name) || isText(file)
 
 /** واجهة العرض: صورة، أو معاينة HTML، أو محرر النصوص */
 @Composable
 fun Viewer(path: String, readOnly: Boolean, onClose: () -> Unit) {
-    if (File(path).extension.equals("dex", true)) return DexScreen(File(path), readOnly, onClose)
+    if (File(path).extension.equals("dex", true) && !CreatedFiles.has(LocalContext.current, path)) return DexScreen(File(path), readOnly, onClose)
     val file = File(path)
     val state = remember(path) { CodeState() }
+    val context = LocalContext.current
+    // الملف الفارغ أو المصنوع بزر + يروح للمحرر. نقرر مرة وحدة حتى ما يتبدل بعد الحفظ
+    val plain = remember(path) {
+        file.length() == 0L || (!isHtml(file.name) && CreatedFiles.has(context, path) && isText(file))
+    }
     when {
+        plain -> TextEditor(file, readOnly, state, onClose)
         isImage(file.name) -> Page(file.name, onClose) { ImageView(file) }
         isHtml(file.name) -> HtmlViewer(file, readOnly, state, onClose)
         else -> TextEditor(file, readOnly, state, onClose)

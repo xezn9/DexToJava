@@ -85,6 +85,8 @@ fun LiquidSearchBar(
     selectCount: Int = 0,
     onSelectAll: () -> Unit = {},
     onDeselectAll: () -> Unit = {},
+    /** داخل المجلدات: ضغطة حقل البحث تفتح البحث */
+    onSearch: () -> Unit = {},
     bar: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -214,7 +216,8 @@ fun LiquidSearchBar(
         publish()
     }
     LaunchedEffect(choosing) {
-        if (choosing) menuOpen = false else selectOpen = false
+        // ما نسد قائمة التحديد هنا حتى تكمل حركة إغلاقها
+        if (choosing) menuOpen = false
     }
 
     LaunchedEffect(split, expanded, measured, plus, choosing) {
@@ -402,8 +405,8 @@ fun LiquidSearchBar(
                     useAccentIcons = false,
                     centerHorizontally = true,
                     itemHeight = 40.dp,
-                    // الأمر ينتظر حركة الإغلاق، لأن الزر يتغير بعده
-                    runImmediately = false,
+                    // التحديد يصير فوراً ويا الضغطة، بدون انتظار حركة الإغلاق
+                    runImmediately = true,
                     reopenFromAnchor = true,
                 )
             }
@@ -534,6 +537,7 @@ fun LiquidSearchBar(
                 when {
                     choosing -> selectOpen = true
                     pasting -> onPaste()
+                    plus -> onSearch()
                     else -> expanded = true
                 }
             }
@@ -547,7 +551,7 @@ fun LiquidSearchBar(
             val label = Modifier.semantics {
                 contentDescription = if (choosing) "تحديد" else if (pasting) "لصق" else "بحث"
             }
-            val anchor = if (choosing) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
+            val anchor = if (choosing || selectOpen) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
             if (button || dropHidden) {
                 // زر عادي بنفس خصائص زر X
                 Box(field.onGloballyPositioned { fieldBounds = it.boundsInWindow() }, propagateMinConstraints = true) {

@@ -291,6 +291,15 @@ fun BrowserScreen(
                         listState.requestScrollToItem(0)
                     }
                 }
+                val reveal = Reveal.path
+                LaunchedEffect(reveal, list) {
+                    val index = list.indexOfFirst { it.file.path == reveal }
+                    if (index >= 0) {
+                        listState.scrollToItem(index)
+                        kotlinx.coroutines.delay(2000)
+                        Reveal.path = null
+                    }
+                }
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
@@ -310,6 +319,8 @@ fun BrowserScreen(
                             when {
                                 // أثناء التحديد الضغطة تحدد بس، ما تفتح
                                 Selection.active -> toggle()
+                                !entry.isDir && !restricted && !Archive.isInside(itemPath) &&
+                                    CreatedFiles.has(context, itemPath) && isEditable(entry.file) -> onView(itemPath, false)
                                 entry.isDir -> onOpenFolder(itemPath)
                                 isImage(entry.file.name) || entry.file.extension.equals("dex", true) -> openImage(entry.file)
                                 else -> selected = entry
@@ -327,7 +338,18 @@ fun BrowserScreen(
                         SwipeToSelect(itemPath, onSwipe = ::toggle) {
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .background(if (checked) Accent.copy(alpha = .18f) else Color.Transparent)
+                                    .background(
+                                        androidx.compose.animation.animateColorAsState(
+                                            when {
+                                                itemPath == reveal -> Accent.copy(alpha = .35f)
+                                                checked -> Accent.copy(alpha = .18f)
+                                                else -> Color.Transparent
+                                            },
+                                            // بدون حركة للتحديد حتى يبين فوراً
+                                            if (checked) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(400),
+                                            label = "row",
+                                        ).value,
+                                    )
                                     .combinedClickable(onClick = ::tap, onLongClick = ::hold)
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,

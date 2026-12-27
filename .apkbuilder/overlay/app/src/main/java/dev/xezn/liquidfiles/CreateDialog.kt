@@ -46,7 +46,7 @@ private fun create(context: Context, folder: String, name: String, isDir: Boolea
 
 /** نافذة اسم الملف أو المجلد الجديد */
 @Composable
-fun CreateDialog(request: CreateRequest?, onDismiss: () -> Unit) {
+fun CreateDialog(request: CreateRequest?, onCreated: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(TextFieldValue()) }
@@ -80,6 +80,13 @@ fun CreateDialog(request: CreateRequest?, onDismiss: () -> Unit) {
                                 FileClipboard.touch()
                                 GlassToast.show("تم الإنشاء")
                                 onDismiss()
+                                // الملف العادي ينفتح بالمحرر مباشرة
+                                val folder = target.folder
+                                if (!target.isDir && !Archive.isInside(folder) && !isRestricted(folder)) {
+                                    val made = File(folder, text).path
+                                    CreatedFiles.add(context, made)
+                                    onCreated(made)
+                                }
                             }
                             .onFailure { GlassToast.show(it.message ?: "تعذّر الإنشاء") }
                         busy = false

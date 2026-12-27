@@ -109,6 +109,8 @@ private fun App(resumes: Int) {
     val backdrop = rememberLayerBackdrop()
     val inBrowser = selected == 1 && path != null
     var creating by remember { mutableStateOf<CreateRequest?>(null) }
+    // المجلد اللي نبحث بيه، أو null إذا البحث مسدود
+    var searchIn by rememberSaveable { mutableStateOf<String?>(null) }
     // الملف المفتوح بالمحرر أو العارض
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingReadOnly by rememberSaveable { mutableStateOf(false) }
@@ -208,6 +210,7 @@ private fun App(resumes: Int) {
                 selectCount = if (inBrowser) Selection.paths.size else 0,
                 onSelectAll = Selection::selectAll,
                 onDeselectAll = Selection::clear,
+                onSearch = { searchIn = path },
             ) {
                 GlasmioNavigationBar(
                     items = tabs,
@@ -281,8 +284,24 @@ private fun App(resumes: Int) {
                     )
                 }
             }
-            CreateDialog(creating) { creating = null }
+            CreateDialog(creating, onCreated = { viewingReadOnly = false; viewing = it }) { creating = null }
           }
+        }
+        searchIn?.let { folder ->
+            SearchScreen(
+                folder,
+                onPick = { file, isDir ->
+                    searchIn = null
+                    Selection.clear()
+                    // المجلد ندخله، والملف نروح لمكانه ونضويه
+                    if (isDir) path = file.path
+                    else {
+                        Reveal.path = file.path
+                        path = file.parent
+                    }
+                },
+                onClose = { searchIn = null },
+            )
         }
         // الملف يدخل من اليسار ويطلع لليسار، مثل المجلدات
         val viewer = updateTransition(viewing, label = "viewer")
