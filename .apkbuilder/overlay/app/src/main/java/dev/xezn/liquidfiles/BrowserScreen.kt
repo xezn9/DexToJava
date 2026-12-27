@@ -10,6 +10,14 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -148,6 +156,36 @@ internal fun open(context: Context, file: File) {
     }.onFailure { GlassToast.show("لا يوجد تطبيق يفتح هذا الملف") }
 }
 
+private val Accent = Color(0xFF0A84FF)
+
+/** سحب العنصر لليسار يحدده */
+@Composable
+private fun SwipeToSelect(key: String, onSwipe: () -> Unit, content: @Composable () -> Unit) {
+    val offset = remember(key) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val swipe by rememberUpdatedState(onSwipe)
+    Box(
+        Modifier.pointerInput(key) {
+            val limit = 96.dp.toPx()
+            val trigger = 64.dp.toPx()
+            var total = 0f
+            fun release() = scope.launch { offset.animateTo(0f) }
+            detectHorizontalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = {
+                    if (total <= -trigger) swipe()
+                    release()
+                },
+                onDragCancel = { release() },
+            ) { change, amount ->
+                change.consume()
+                total = (total + amount).coerceIn(-limit, 0f)
+                scope.launch { offset.snapTo(total) }
+            }
+        }.graphicsLayer { translationX = offset.value },
+    ) { content() }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowserScreen(
@@ -163,6 +201,7 @@ fun BrowserScreen(
     // الملف المفتوحة قائمته، وعداد لتحديث القائمة بعد أي تغيير
     var selected by remember(path) { mutableStateOf<Entry?>(null) }
     var changes by remember(path) { mutableIntStateOf(0) }
+    var selectionMenu by remember(path) { mutableStateOf<List<ClipItem>?>(null) }
     val entries by key(path) {
         produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue, FileClipboard.revision) {
             if (allowed && (!restricted || ready)) {
@@ -261,48 +300,81 @@ fun BrowserScreen(
                     ),
                 ) {
                     items(list, key = { it.file.path }) { entry ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = {
-                                        when {
-                                            entry.isDir -> onOpenFolder(entry.file.path)
-                                            isImage(entry.file.name) || entry.file.extension.equals("dex", true) -> openImage(entry.file)
-                                            else -> selected = entry
-                                        }
-                                    },
-                                    // الضغط المطول يفتح القائمة للملفات والمجلدات
-                                    onLongClick = { selected = entry },
-                                )
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(52.dp), Alignment.Center) {
-                                if (entry.isDir) FolderIcon(entry.file)
-                                else FileIcon(entry.file)
+                        val itemPath = entry.file.path
+                        val checked = itemPath in Selection.paths
+                        fun toggle() {
+                            Selection.visible = list.map { it.file.path }
+                            Selection.toggle(itemPath)
+                        }
+                        fun tap() {
+                            when {
+                                // أثناء التحديد الضغطة تحدد بس، ما تفتح
+                                Selection.active -> toggle()
+                                entry.isDir -> onOpenFolder(itemPath)
+                                isImage(entry.file.name) || entry.file.extension.equals("dex", true) -> openImage(entry.file)
+                                else -> selected = entry
                             }
-                            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                Text(
-                                    entry.file.name, Modifier.fillMaxWidth(), color = Color.White, fontSize = 17.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right,
-                                    // اسم مثل 1785.jpg ما ينقلب إلى jpg.1785
-                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
-                                )
-                                Text(
-                                    entry.info, Modifier.fillMaxWidth(), color = Gray, fontSize = 13.sp,
-                                    maxLines = 1, textAlign = TextAlign.Right,
-                                    // حتى يبقى 78.60MB و "5 عناصر" بترتيبهم الصحيح
-                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                                )
+                        }
+                        fun hold() {
+                            when {
+                                !Selection.active -> selected = entry
+                                // ضغط مطول على محدد: قائمة العمليات، وعلى غيره: يتحدد
+                                checked -> selectionMenu = list.filter { it.file.path in Selection.paths }
+                                    .map { ClipItem(it.file, it.isDir) }
+                                else -> toggle()
                             }
-                            // آخر عنصر بالصف العربي = جهة اليسار
-                            Text(entry.date, color = Gray, fontSize = 13.sp, maxLines = 1)
+                        }
+                        SwipeToSelect(itemPath, onSwipe = ::toggle) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(if (checked) Accent.copy(alpha = .18f) else Color.Transparent)
+                                    .combinedClickable(onClick = ::tap, onLongClick = ::hold)
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // ضغطة على الأيقونة تبدي التحديد المتعدد
+                                Box(
+                                    Modifier.size(52.dp).combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = ::toggle,
+                                        onLongClick = ::hold,
+                                    ),
+                                    Alignment.Center,
+                                ) {
+                                    if (entry.isDir) FolderIcon(entry.file)
+                                    else FileIcon(entry.file)
+                                    if (checked) Box(
+                                        Modifier.align(Alignment.BottomStart).size(20.dp).background(Accent, CircleShape),
+                                        Alignment.Center,
+                                    ) { SfIcon("checkmark", "محدد", tint = Color.White, size = 13.dp) }
+                                }
+                                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                                    Text(
+                                        entry.file.name, Modifier.fillMaxWidth(), color = Color.White, fontSize = 17.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right,
+                                        // اسم مثل 1785.jpg ما ينقلب إلى jpg.1785
+                                        style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
+                                    )
+                                    Text(
+                                        entry.info, Modifier.fillMaxWidth(), color = Gray, fontSize = 13.sp,
+                                        maxLines = 1, textAlign = TextAlign.Right,
+                                        // حتى يبقى 78.60MB و "5 عناصر" بترتيبهم الصحيح
+                                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                    )
+                                }
+                                // آخر عنصر بالصف العربي = جهة اليسار
+                                Text(entry.date, color = Gray, fontSize = 13.sp, maxLines = 1)
+                            }
                         }
                         HorizontalDivider(Modifier.padding(start = 86.dp, end = 20.dp), color = Color(0xFF242426))
                     }
                 }
             }
         }
+        }
+        selectionMenu?.let { targets ->
+            SelectionMenu(targets, path, onChanged = { changes++ }, onClose = { selectionMenu = null })
         }
         selected?.let { item ->
             FileMenu(

@@ -57,20 +57,27 @@ private fun install(context: Context, file: File) {
 }
 
 /** ما يكتب فوق ملف موجود: name.zip ثم name (1).zip */
-private fun freeName(file: File, ext: String): File {
-    // اسم المجلد ينأخذ كامل حتى لو بيه نقطة
-    val base = if (file.isDirectory) file.name else file.nameWithoutExtension
-    var out = File(file.parentFile, "$base.$ext")
+private fun freeName(parent: File, base: String, ext: String): File {
+    var out = File(parent, "$base.$ext")
     var i = 1
-    while (out.exists()) out = File(file.parentFile, "$base (${i++}).$ext")
+    while (out.exists()) out = File(parent, "$base (${i++}).$ext")
     return out
 }
 
-private fun compress(file: File, ext: String) {
-    val out = freeName(file, ext)
+/** ينضغط الكل بأرشيف واحد بنفس المكان */
+private fun compress(files: List<File>, ext: String) {
+    val first = files.first().absoluteFile
+    val parent = first.parentFile!!
+    val base = when {
+        // اسم المجلد ينأخذ كامل حتى لو بيه نقطة
+        files.size == 1 -> if (first.isDirectory) first.name else first.nameWithoutExtension
+        parent.path == storageRoot.path -> "ملفات"
+        else -> parent.name
+    }
+    val out = freeName(parent, base, ext)
     // المجلد ينضغط بكل اللي بداخله، وأي خطأ قراءة يوقف العملية
-    val items = file.walkTopDown().onFail { _, e -> throw e }
-    fun entryName(item: File) = item.relativeTo(file.absoluteFile.parentFile!!).invariantSeparatorsPath
+    val items = files.asSequence().flatMap { file -> file.walkTopDown().onFail { _, e -> throw e } }
+    fun entryName(item: File) = item.absoluteFile.relativeTo(parent).invariantSeparatorsPath
     try {
         if (ext == "zip") {
             ZipOutputStream(out.outputStream().buffered()).use { zip ->
@@ -100,6 +107,122 @@ private fun compress(file: File, ext: String) {
         out.delete()
         throw e
     }
+}
+
+private fun isSystemFolder(file: File) =
+    file.path.removePrefix(storageRoot.path) in listOf("/Android", "/Android/data", "/Android/obb")
+
+/** قائمة الضغط المطول على العناصر المحددة */
+@Composable
+fun SelectionMenu(
+    targets: List<ClipItem>, folder: String,
+    onChanged: () -> Unit, onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheet = remember { BottomMenuState() }
+    var closing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val restricted = isRestricted(folder)
+    val inside = Archive.isInside(folder)
+    val removable = !restricted && (!inside || Archive.canRemove(folder))
+    val system = targets.any { isSystemFolder(it.file) }
+    val title = "المحدد: ${targets.size}"
+
+    fun dismissThen(block: () -> Unit) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            sheet.hide()
+            onClose()
+            block()
+        }
+    }
+
+    /** بعد أي عملية ينلغي التحديد */
+    fun finish() {
+        Selection.clear()
+        onChanged()
+        dismissThen {}
+    }
+
+    fun archive(ext: String) {
+        busy = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { compress(targets.map { it.file }, ext) } }
+                .onSuccess { toast(context, "تم الضغط") }
+                .onFailure { toast(context, "فشل الضغط") }
+            finish()
+        }
+    }
+
+    fun delete() {
+        busy = true
+        scope.launch {
+            var failed = 0
+            for (target in targets) {
+                runCatching {
+                    withPassword {
+                        withContext(Dispatchers.IO) {
+                            if (inside) Archive.delete(context, target.file.path)
+                            else check(target.file.deleteRecursively())
+                        }
+                    }
+                }.onFailure { failed++ }
+            }
+            toast(context, if (failed == 0) "تم الحذف" else "تعذّر حذف $failed")
+            finish()
+        }
+    }
+
+    fun clip(move: Boolean) = dismissThen {
+        FileClipboard.set(targets, move)
+        Selection.clear()
+    }
+
+    val copy = listOfNotNull(
+        Action("نسخ", null, 0xFF0A84FF, "doc.on.doc") { clip(false) },
+        Action("قص", null, 0xFFFF9F0A, "scissors") { clip(true) }.takeIf { removable && !system },
+    )
+    val pack = if (!removable || inside) emptyList() else listOf(
+        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
+        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
+    )
+    val danger = if (!removable || system) emptyList() else listOf(
+        Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
+    )
+
+    BottomMenu(sheet, onDismiss = { if (!busy) dismissThen {} }, locked = busy) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+            }
+            listOf(copy, pack, danger).filter { it.isNotEmpty() }.forEach { group ->
+                Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
+                    group.forEachIndexed { i, action ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = Color(0xFF333336))
+                        ActionRow(action, enabled = !busy)
+                    }
+                }
+            }
+        }
+    }
+
+    GlasmioAlertDialog(
+        visible = deleting,
+        onDismissRequest = { deleting = false },
+        title = "حذف المحدد؟",
+        message = "ينحذف ${targets.size} من العناصر، وما يمكن استرجاعها.",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("إلغاء", { deleting = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("حذف", { deleting = false; delete() }, GlasmioAlertButtonRole.Destructive),
+        ),
+    )
 }
 
 @Composable
@@ -154,7 +277,7 @@ fun FileMenu(
     fun archive(ext: String) {
         busy = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { compress(file, ext) } }
+            runCatching { withContext(Dispatchers.IO) { compress(listOf(file), ext) } }
                 .onSuccess { toast(context, "تم الضغط"); onChanged() }
                 .onFailure { toast(context, "فشل الضغط") }
             dismissThen {}
@@ -202,7 +325,7 @@ fun FileMenu(
             renaming = true
         },
     )
-    val systemFolder = file.path.removePrefix(storageRoot.path) in listOf("/Android", "/Android/data", "/Android/obb")
+    val systemFolder = isSystemFolder(file)
     val clip = listOfNotNull(
         Action("نسخ", null, 0xFF0A84FF, "doc.on.doc") { dismissThen { FileClipboard.set(file, isDir, false) } },
         Action("قص", null, 0xFFFF9F0A, "scissors") { dismissThen { FileClipboard.set(file, isDir, true) } }

@@ -396,6 +396,7 @@ fun GlasmioEditableText(
                                             }
                                         }
                                     },
+                              propagateMinConstraints = singleLine,
                             ) { nativeInner() }
                         }
                         }

@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
@@ -128,7 +127,12 @@ private fun App(resumes: Int) {
         path = if (current == storageRoot.path) null else File(current).parent
     }
 
+    // التحديد يخص المجلد الحالي بس
+    LaunchedEffect(path, selected) { Selection.clear() }
+
     fun up() {
+        // الرجوع يلغي التحديد أولاً
+        if (inBrowser && Selection.active) return Selection.clear()
         val current = path ?: return
         val apk = Archive.pendingRoot(context, current)
         if (apk != null) leaving = apk else leave()
@@ -201,6 +205,9 @@ private fun App(resumes: Int) {
                 plus = inBrowser,
                 onCreate = { isDir -> path?.let { creating = CreateRequest(it, isDir) } },
                 onPaste = { FileClipboard.paste(context, path.takeIf { inBrowser }) },
+                selectCount = if (inBrowser) Selection.paths.size else 0,
+                onSelectAll = Selection::selectAll,
+                onDeselectAll = Selection::clear,
             ) {
                 GlasmioNavigationBar(
                     items = tabs,
@@ -254,18 +261,13 @@ private fun App(resumes: Int) {
                         },
                         title = "فرز حسب",
                         // عنوان يوضح إن هاي قائمة الفرز
-                        headerContentHeight = 36.dp,
+                        headerContentHeight = 26.dp,
                         headerContent = {
-                            Box(Modifier.fillMaxSize(), Alignment.Center) {
-                                Text("فرز حسب", color = Color(0xFF8E8E93), fontSize = 14.sp)
-                                HorizontalDivider(
-                                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp),
-                                    color = Color.White.copy(alpha = .12f),
-                                )
+                            // عنوان صغير مصفوف ويا أسماء الخيارات
+                            Box(Modifier.fillMaxSize().padding(start = 79.dp), Alignment.CenterStart) {
+                                Text("فرز حسب", color = Color(0xFF8E8E93), fontSize = 13.sp)
                             }
                         },
-                        expandedDescription = "مفتوحة",
-                        collapsedDescription = "مغلقة",
                         onDismiss = { sortOpen = false },
                         backdrop = backdrop,
                         menuAnchorState = sortAnchor,

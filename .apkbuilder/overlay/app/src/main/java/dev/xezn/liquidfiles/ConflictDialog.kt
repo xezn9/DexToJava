@@ -23,7 +23,7 @@ fun ConflictDialog() {
         visible = folder != null,
         onDismissRequest = { FileClipboard.conflict = null },
         title = "الاسم موجود",
-        message = "\u200F${FileClipboard.source?.name.orEmpty()}",
+        message = "\u200F${FileClipboard.conflictName}",
         buttons = listOf(
             GlasmioAlertButtonSpec("إلغاء", { FileClipboard.conflict = null }, GlasmioAlertButtonRole.Cancel),
             GlasmioAlertButtonSpec("متابعة", {

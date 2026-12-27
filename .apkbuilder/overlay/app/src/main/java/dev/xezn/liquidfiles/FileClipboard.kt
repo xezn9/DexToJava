@@ -10,12 +10,14 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** الملف المنسوخ أو المقصوص، ينتظر اللصق */
+/** ملف أو مجلد بالحافظة */
+class ClipItem(val file: File, val isDir: Boolean)
+
+/** الملفات المنسوخة أو المقصوصة، تنتظر اللصق */
 object FileClipboard {
-    var source by mutableStateOf<File?>(null)
+    var items by mutableStateOf(emptyList<ClipItem>())
         private set
     private var cut = false
-    private var directory = false
     var busy by mutableStateOf(false)
         private set
     /** يتغير بعد كل لصق حتى تتحدث القائمة */
@@ -23,48 +25,66 @@ object FileClipboard {
         private set
     private val scope = MainScope()
 
-    fun set(file: File, isDir: Boolean, move: Boolean) {
+    fun set(file: File, isDir: Boolean, move: Boolean) = set(listOf(ClipItem(file, isDir)), move)
+
+    fun set(files: List<ClipItem>, move: Boolean) {
         if (busy) return
-        source = file
+        items = files
         cut = move
-        directory = isDir
     }
 
     fun clear() {
-        if (!busy) source = null
+        if (!busy) items = emptyList()
     }
 
     /** المجلد اللي بيه نفس الاسم وينتظر قرار المستخدم */
     var conflict by mutableStateOf<String?>(null)
+    var conflictName by mutableStateOf("")
+        private set
 
     fun paste(context: Context, folder: String?, replace: Boolean? = null) {
-        val file = source ?: return
+        val pending = items
+        if (pending.isEmpty()) return
         val app = context.applicationContext
         fun toast(text: String) = GlassToast.show(text)
         if (busy) return
         if (folder == null) return toast("افتح المجلد اللي تريد تلصق بيه")
         if (Archive.isInside(folder) && (!Archive.canRemove(folder) || isRestricted(folder))) return toast("ما يمكن اللصق هنا")
         val move = cut
-        val isDir = directory
         busy = true
         scope.launch {
-            val same = file.path == File(folder, file.name).path
-            if (replace == null && !same && runCatching { withPassword { withContext(Dispatchers.IO) { names(app, folder) } } }
-                    .getOrNull()?.contains(file.name) == true
-            ) {
-                busy = false
-                conflict = folder
-                return@launch
+            if (replace == null) {
+                val taken = runCatching { withPassword { withContext(Dispatchers.IO) { names(app, folder) } } }.getOrNull().orEmpty()
+                val clash = pending.filter { it.file.path != File(folder, it.file.name).path && it.file.name in taken }
+                if (clash.isNotEmpty()) {
+                    busy = false
+                    conflictName = clash.first().file.name + if (clash.size > 1) " +${clash.size - 1}" else ""
+                    conflict = folder
+                    return@launch
+                }
             }
-            runCatching { withPassword { withContext(Dispatchers.IO) { transfer(app, file, isDir, folder, move, replace == true && !same) } } }
-                .onSuccess {
-                    source = null
-                    toast(if (move) "تم النقل" else "تم اللصق")
+            // عنصر عنصر، واللي ما ينلصق يبقى بالحافظة
+            var left = pending
+            var error: String? = null
+            for (item in pending) {
+                val same = item.file.path == File(folder, item.file.name).path
+                val result = runCatching {
+                    withPassword {
+                        withContext(Dispatchers.IO) {
+                            transfer(app, item.file, item.isDir, folder, move, replace == true && !same)
+                        }
+                    }
                 }
-                .onFailure {
-                    if (it is CancellationException) source = file
-                    else toast(it.message ?: "فشل اللصق")
+                val failure = result.exceptionOrNull()
+                if (failure == null) {
+                    left = left - item
+                    continue
                 }
+                if (failure is CancellationException) break
+                error = failure.message ?: "فشل اللصق"
+            }
+            items = left
+            if (error != null) toast(error) else if (left.isEmpty()) toast(if (move) "تم النقل" else "تم اللصق")
             busy = false
             revision++
         }
