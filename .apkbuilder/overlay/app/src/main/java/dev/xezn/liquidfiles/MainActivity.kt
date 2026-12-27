@@ -24,6 +24,13 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +70,7 @@ class MainActivity : ComponentActivity() {
         // ننظف النسخ المؤقتة من الأرشيفات
         if (savedInstanceState == null) File(cacheDir, "archive").deleteRecursively()
         ShizukuAccess.start()
+        SortOrder.load(this)
         io.github.neoruaa.glasmio.ui.GlasmioShareText.handler = Share::text
         setContent {
             GlasmioTheme(isDark = true) {
@@ -204,8 +212,15 @@ private fun App(resumes: Int) {
             // زر النقاط الثلاث: يسار الشاشة، يصير ثنائي داخل "هاتفي"
             var openRequest by remember { mutableIntStateOf(0) }
             var menuActive by remember { mutableStateOf(false) }
+            // قائمة الفرز: نفس قائمة وحركة زر +
+            var sortOpen by remember { mutableStateOf(false) }
+            var sortBounds by remember { mutableStateOf<Rect?>(null) }
+            val sortAnchor = rememberGlasmioMenuAnchorState()
             DualButton(
                 expanded = inBrowser,
+                onSecond = { sortOpen = true },
+                surfaceModifier = Modifier.onGloballyPositioned { sortBounds = it.boundsInWindow() }
+                    .glasmioMenuAnchor(sortAnchor),
                 hidden = menuActive,
                 onClick = { openRequest++ },
                 modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -221,6 +236,33 @@ private fun App(resumes: Int) {
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
+            if (sortOpen) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlasmioCascadingMenu(
+                        anchorBounds = sortBounds,
+                        items = SortKey.entries.map { choice ->
+                            val current = SortOrder.key == choice
+                            GlasmioCascadingMenuItem(
+                                choice.title, choice.icon,
+                                onClick = { SortOrder.select(context, choice) },
+                                subtitle = if (current) (if (SortOrder.ascending) "تصاعدي" else "تنازلي") else null,
+                                checked = current,
+                            )
+                        },
+                        title = "فرز حسب",
+                        expandedDescription = "مفتوحة",
+                        collapsedDescription = "مغلقة",
+                        onDismiss = { sortOpen = false },
+                        backdrop = backdrop,
+                        menuAnchorState = sortAnchor,
+                        useAccentIcons = false,
+                        expandFromAnchor = Alignment.Start,
+                        itemHeight = 40.dp,
+                        runImmediately = true,
+                        reopenFromAnchor = true,
+                    )
+                }
+            }
             CreateDialog(creating) { creating = null }
           }
         }

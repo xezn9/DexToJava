@@ -34,7 +34,7 @@ object Archive {
     /** يزيد كل ما يتغير أرشيف حتى تتحدث القوائم */
     val revision = mutableIntStateOf(0)
 
-    class Item(val name: String, val isDir: Boolean, val size: Long, val time: Long)
+    class Item(val name: String, val isDir: Boolean, val size: Long, val time: Long, val count: Int = 0)
 
     private class Raw(val path: String, val isDir: Boolean, val size: Long, val time: Long)
 
@@ -242,16 +242,24 @@ object Archive {
         val layer = resolve(context, path).last()
         val prefix = if (layer.inner.isEmpty()) "" else "${layer.inner}/"
         val items = LinkedHashMap<String, Item>()
+        // أسماء العناصر المباشرة داخل كل مجلد
+        val children = HashMap<String, HashSet<String>>()
         for (entry in entries(layer.file, layer.key)) {
             if (!entry.path.startsWith(prefix)) continue
             val rest = entry.path.removePrefix(prefix)
             val name = rest.substringBefore('/')
             // أغلب ملفات APK ما بيها مدخلات للمجلدات، فنستنتجها من المسارات
             val isDir = entry.isDir || '/' in rest
-            if (isDir) items[name] = Item(name, true, 0, entry.time)
-            else items.getOrPut(name) { Item(name, false, entry.size, entry.time) }
+            if (isDir) {
+                val inside = children.getOrPut(name) { HashSet() }
+                val child = rest.substringAfter('/', "").substringBefore('/')
+                if (child.isNotEmpty()) inside.add(child)
+                items[name] = Item(name, true, 0, entry.time)
+            } else items.getOrPut(name) { Item(name, false, entry.size, entry.time) }
         }
-        return items.values.toList()
+        return items.values.map {
+            if (it.isDir) Item(it.name, true, 0, it.time, children[it.name]?.size ?: 0) else it
+        }
     }
 
     /** يطلع ملف من داخل الأرشيف للكاش ويرجع النسخة */

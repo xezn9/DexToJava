@@ -69,6 +69,23 @@ set -- *
 stat -c '%F|%s|%Y|%n' -- "${'$'}@"
 """
 
+    private const val COUNTS = """cd "${'$'}1" || exit 1
+for d in *; do
+  [ -d "${'$'}d" ] && [ -r "${'$'}d" ] || continue
+  n=0
+  for f in "${'$'}d"/*; do [ -e "${'$'}f" ] && n=${'$'}((n+1)); done
+  echo "${'$'}n|${'$'}d"
+done
+"""
+
+    /** عدد العناصر داخل كل مجلد بهذا المسار، بأمر واحد */
+    fun counts(path: String): Map<String, Int> =
+        run(COUNTS, path) { it.bufferedReader().readLines() }.mapNotNull { line ->
+            val parts = line.split("|", limit = 2)
+            val count = parts[0].toIntOrNull()
+            if (parts.size < 2 || count == null) null else parts[1] to count
+        }.toMap()
+
     fun list(path: String): List<ShellEntry> =
         run(LIST, path) { it.bufferedReader().readLines() }.mapNotNull { line ->
             val parts = line.split("|", limit = 4)

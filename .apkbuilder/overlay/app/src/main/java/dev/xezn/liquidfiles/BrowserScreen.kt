@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
 import android.text.format.DateFormat
-import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -14,11 +13,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,7 +43,50 @@ val storageRoot: File = Environment.getExternalStorageDirectory()
 
 private val HEADER_HEIGHT = 80.dp
 
-private class Entry(val file: File, val isDir: Boolean, val info: String)
+private class Entry(
+    val file: File, val isDir: Boolean, val size: Long, val modified: Long,
+    /** عدد العناصر داخل المجلد، أو null إذا ما نكدر نقراه */
+    val count: Int?,
+) {
+    val date = DateFormat.format("yyyy/MM/dd", modified).toString()
+    val info = when {
+        !isDir -> if (size < 0) "" else formatSize(size)
+        else -> count?.let(::formatCount).orEmpty()
+    }
+}
+
+/** مثل 78.60MB (الكيلو = 1024) */
+private fun formatSize(bytes: Long): String {
+    if (bytes < 1024) return "${bytes}B"
+    var value = bytes / 1024.0
+    var unit = 0
+    val units = listOf("KB", "MB", "GB", "TB")
+    while (value >= 1024 && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    return String.format(Locale.US, "%.2f%s", value, units[unit])
+}
+
+private fun formatCount(n: Int) = when {
+    n == 0 -> "فارغ"
+    n == 1 -> "عنصر واحد"
+    n == 2 -> "عنصران"
+    n % 100 in 3..10 -> "$n عناصر"
+    else -> "$n عنصر"
+}
+
+/** المجلدات أولاً دائماً. حجم المجلد = عدد عناصره */
+private fun sortEntries(list: List<Entry>, key: SortKey, ascending: Boolean): List<Entry> {
+    val name = compareBy<Entry> { it.file.name.lowercase() }
+    val by = when (key) {
+        SortKey.Name -> name
+        SortKey.Size -> compareBy<Entry> { if (it.isDir) (it.count ?: 0).toLong() else it.size }
+        SortKey.Date -> compareBy<Entry> { it.modified }
+    }
+    val directed = if (ascending) by else by.reversed()
+    return list.sortedWith(compareBy<Entry> { !it.isDir }.then(directed).then(name))
+}
 
 // آخر محتوى لكل مجلد، حتى ما تطلع الواجهة فارغة أثناء حركة الرجوع
 private val cache = HashMap<String, List<Entry>>()
@@ -52,26 +97,35 @@ internal fun isRestricted(path: String) = listOf("data", "obb").any {
     path == dir || path.startsWith("$dir/")
 }
 
-private fun entry(context: Context, file: File, isDir: Boolean, size: Long, modified: Long): Entry {
-    val date = DateFormat.format("yyyy/MM/dd", modified)
-    val info = if (isDir) "$date" else "$date  •  ${Formatter.formatShortFileSize(context, size)}"
-    return Entry(file, isDir, info)
-}
-
 private fun load(context: Context, path: String): List<Entry> {
     // داخل ملف مضغوط: نعرض كل شي حتى الملفات المخفية
     if (Archive.isInside(path)) {
         return Archive.list(context, path)
-            .map { entry(context, File(path, it.name), it.isDir, it.size, it.time) }
-            .sortedWith(compareBy<Entry> { !it.isDir }.thenBy { it.file.name.lowercase() })
+            .map { Entry(File(path, it.name), it.isDir, it.size, it.time, it.count) }
     }
-    val all = if (isRestricted(path)) {
-        ShizukuAccess.list(path).map { entry(context, File(path, it.name), it.isDir, it.size, it.modified) }
+    val restricted = isRestricted(path)
+    val listed = if (restricted) ShizukuAccess.list(path) else null
+    val files = if (restricted) emptyList() else File(path).listFiles().orEmpty().toList()
+    // المجلدات المحمية ما تنقرا إلا بشيزوكو
+    val protectedChildren = restricted || files.any { isRestricted(it.path) }
+    val counts = if (protectedChildren && ShizukuAccess.ready) {
+        runCatching { ShizukuAccess.counts(path) }.getOrDefault(emptyMap())
     } else {
-        File(path).listFiles().orEmpty().map { entry(context, it, it.isDirectory, it.length(), it.lastModified()) }
+        emptyMap()
+    }
+    val all = listed?.map {
+        Entry(File(path, it.name), it.isDir, it.size, it.modified, counts[it.name])
+    } ?: files.map {
+        val isDir = it.isDirectory
+        val count = when {
+            !isDir -> null
+            isRestricted(it.path) -> counts[it.name]
+            // الملفات المخفية ما تنعد لأنها ما تنعرض
+            else -> it.list()?.count { child -> !child.startsWith(".") }
+        }
+        Entry(it, isDir, it.length(), it.lastModified(), count)
     }
     return all.filterNot { it.file.name.startsWith(".") }
-        .sortedWith(compareBy<Entry> { !it.isDir }.thenBy { it.file.name.lowercase() })
 }
 
 /** التطبيقات الثانية ما تكدر تقرا Android/data، فننسخ الملف للكاش ونفتح النسخة */
@@ -150,7 +204,9 @@ fun BrowserScreen(
     val headerSpace = statusTop + HEADER_HEIGHT
     Box(Modifier.fillMaxSize()) {
         TopBlur(height = HEADER_HEIGHT) {
-        val list = entries
+        val sortKey = SortOrder.key
+        val ascending = SortOrder.ascending
+        val list = remember(entries, sortKey, ascending) { entries?.let { sortEntries(it, sortKey, ascending) } }
         when {
             !allowed -> Column(
                 Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = headerSpace, bottom = 32.dp),
@@ -186,8 +242,19 @@ fun BrowserScreen(
             } ?: Unit
             list.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("المجلد فارغ", color = Gray) }
             else -> key(path) {
+                val listState = rememberLazyListState()
+                // تغيير الفرز يرجع القائمة لأولها
+                val order = "$sortKey$ascending"
+                var shownOrder by rememberSaveable { mutableStateOf(order) }
+                SideEffect {
+                    if (shownOrder != order) {
+                        shownOrder = order
+                        listState.requestScrollToItem(0)
+                    }
+                }
                 LazyColumn(
                     Modifier.fillMaxSize(),
+                    state = listState,
                     contentPadding = PaddingValues(
                         top = headerSpace,
                         bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
@@ -221,8 +288,15 @@ fun BrowserScreen(
                                     // اسم مثل 1785.jpg ما ينقلب إلى jpg.1785
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
                                 )
-                                Text(entry.info, color = Gray, fontSize = 13.sp)
+                                Text(
+                                    entry.info, Modifier.fillMaxWidth(), color = Gray, fontSize = 13.sp,
+                                    maxLines = 1, textAlign = TextAlign.Right,
+                                    // حتى يبقى 78.60MB و "5 عناصر" بترتيبهم الصحيح
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                )
                             }
+                            // آخر عنصر بالصف العربي = جهة اليسار
+                            Text(entry.date, color = Gray, fontSize = 13.sp, maxLines = 1)
                         }
                         HorizontalDivider(Modifier.padding(start = 86.dp, end = 20.dp), color = Color(0xFF242426))
                     }
