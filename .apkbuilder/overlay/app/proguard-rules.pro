@@ -24,3 +24,7 @@
 -dontwarn org.slf4j.**
 -keep class org.jf.** { *; }
 -dontwarn org.jf.**
+
+# حتى يبين بملف الكراش اسم الكلاس والدالة ورقم السطر الحقيقي
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable

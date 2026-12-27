@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- حتى نقرا أيقونات التطبيقات لمجلدات Android/data -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <application android:label="ZArchiver" android:icon="@drawable/icon" android:supportsRtl="true"
+    <application android:name=".ZApp" android:label="ZArchiver" android:icon="@drawable/icon" android:supportsRtl="true"
         android:usesCleartextTraffic="true" android:largeHeap="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"

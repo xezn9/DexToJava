@@ -225,7 +225,7 @@ fun FileMenu(
     )
 
     // أثناء الضغط أو الحذف ما تنسد القائمة
-    BottomMenu(sheet, onDismiss = { if (!busy) dismissThen {} }) {
+    BottomMenu(sheet, onDismiss = { if (!busy) dismissThen {} }, locked = busy) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

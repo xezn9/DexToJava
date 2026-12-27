@@ -2,6 +2,7 @@ package dev.xezn.liquidfiles
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
@@ -39,8 +40,23 @@ import kotlinx.coroutines.launch
 class BottomMenuState {
     val hidden = Animatable(1f)
 
-    suspend fun show() = hidden.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.52f, stiffness = 150f))
-    suspend fun hide() = hidden.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+    /** بعد ما يبدي الإغلاق ما يصير أي سحب يقطعه، وإلا تبقى القائمة عالقة */
+    var closing = false
+        private set
+
+    // بدون ارتداد: القائمة توصل مكانها وتوكف، فما يصير تمطط
+    suspend fun show() {
+        if (!closing) hidden.animateTo(0f, spring(dampingRatio = 1f, stiffness = 300f))
+    }
+
+    suspend fun hide() {
+        closing = true
+        hidden.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+    }
+
+    suspend fun drag(delta: Float) {
+        if (!closing) hidden.snapTo((hidden.value + delta).coerceIn(0f, 1f))
+    }
 }
 
 /**
@@ -51,20 +67,23 @@ class BottomMenuState {
 fun BottomMenu(
     state: BottomMenuState,
     onDismiss: () -> Unit,
+    locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var height by remember { mutableIntStateOf(1) }
     val dismiss by rememberUpdatedState(onDismiss)
+    val isLocked by rememberUpdatedState(locked)
 
     fun drag(delta: Float) {
-        val next = (state.hidden.value + delta / height).coerceIn(0f, 1f)
-        scope.launch { state.hidden.snapTo(next) }
+        scope.launch { state.drag(delta / height) }
     }
 
     fun settle(velocity: Float) {
+        if (state.closing) return
         val value = state.hidden.value
-        if (value > 0f && (velocity > 1200f || value > 0.4f && velocity > -1200f)) dismiss()
+        // أثناء الضغط أو الحذف ترجع لمكانها بدل ما تبقى نص مفتوحة
+        if (!isLocked && value > 0f && (velocity > 1200f || value > 0.4f && velocity > -1200f)) dismiss()
         else scope.launch { state.show() }
     }
 
@@ -128,9 +147,6 @@ fun BottomMenu(
                     .graphicsLayer {
                         val v = state.hidden.value
                         translationY = v.coerceAtLeast(0f) * size.height
-                        // الارتداد يتحول لتمدد بسيط من الأسفل، فما ترتفع القائمة عن مكانها
-                        scaleY = 1f + (-v).coerceAtLeast(0f) * 0.6f
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                         val blur = v.coerceIn(0f, 1f) * 3.dp.toPx()
                         renderEffect = if (blur > 0.5f) androidx.compose.ui.graphics.BlurEffect(blur, blur, androidx.compose.ui.graphics.TileMode.Decal) else null
                     }
