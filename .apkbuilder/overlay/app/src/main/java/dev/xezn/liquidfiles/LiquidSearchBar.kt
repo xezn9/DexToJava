@@ -1,19 +1,11 @@
 package dev.xezn.liquidfiles
 
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
-import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
-import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
 import io.github.neoruaa.glasmio.ui.LocalNavigationContentPosition
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -55,16 +49,26 @@ import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationPlatterHost
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationPlatterHost
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val HANDOFF = .002f
+
+/** علامة + مرسومة بالكود، حتى الزر وطبقة القائمة يرسمون نفس الشكل بالضبط */
+fun DrawScope.drawPlus(c: Offset, k: Float, color: Color) {
+    val r = 10.2f.dp.toPx() * k
+    val line = 2.3f.dp.toPx() * k
+    drawLine(color, Offset(c.x - r, c.y), Offset(c.x + r, c.y), line, StrokeCap.Round)
+    drawLine(color, Offset(c.x, c.y - r), Offset(c.x, c.y + r), line, StrokeCap.Round)
+}
 
 /** الشريط مع قطرة البحث. [split] = القطرة منفصلة، و[onMerged] تُستدعى بعد ما ترجع وتلتحم. */
 @Composable
@@ -79,7 +83,12 @@ fun LiquidSearchBar(
     onPaste: () -> Unit = {},
     /** داخل المجلدات: الشريط يتقلص لزر + والبحث يتمدد تلقائياً */
     plus: Boolean = false,
-    onCreate: (isDir: Boolean) -> Unit = {},
+    /** ضغطة زر +، ويمرر لون الأيقونة */
+    onPlus: (Color) -> Unit = {},
+    /** مكان زر + بالبكسل: يسار، أعلى، عرض، ارتفاع */
+    onPlusPlaced: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
+    /** طبقة القائمة هي اللي ترسم الزر حالياً */
+    plusHidden: Boolean = false,
     bar: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -92,16 +101,16 @@ fun LiquidSearchBar(
     val plusNow by rememberUpdatedState(plus)
     // يبقى + ظاهر أثناء الرجوع لحد ما ينكمش البحث، حتى ما يختفي فجأة
     var wasPlus by remember { mutableStateOf(false) }
-    // السطح الزجاجي يتركب بس وقت القائمة، وبغيرها القطرة نفسها هي الزر
-    var surfaceOn by remember { mutableStateOf(false) }
     var dropHidden by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var plusBounds by remember { mutableStateOf<Rect?>(null) }
-    val menuAnchor = rememberGlasmioMenuAnchorState()
-    // بعد ما تستقر الحركة يستلم زر زجاجي حقيقي مكان القطرة، حتى يتحول لقائمة
-    fun plusReady() = plusNow && morph.idle && morph.mode == SearchMode.Search
-    fun plusShow() = if (plusNow || wasPlus) smooth((morph.expand - .45f) / .35f) else 0f
+    // تحول أيقونة التبويب إلى + لما ندخل والشريط مقلص أصلاً (0 = الأيقونة، 1 = +)
+    val enter = remember { Animatable(1f) }
+    var entered by remember { mutableStateOf(plus) }
+    fun entering() = if (plusNow && !entered) 0f else enter.value
+    // بعد ما تستقر الحركة يستلم زر زجاجي عادي (مثل زر الرجوع) مكان القطرة
+    val button by remember { derivedStateOf { tick; plusNow && morph.idle && morph.mode == SearchMode.Search } }
+    fun plusShow() = if (plusNow || wasPlus) {
+        smooth((morph.expand - .45f) / .35f) * smooth((entering() - .35f) / .3f)
+    } else 0f
     var originX by remember { mutableFloatStateOf(0f) }
     var originY by remember { mutableFloatStateOf(0f) }
     var measured by remember { mutableStateOf(false) }
@@ -156,13 +165,33 @@ fun LiquidSearchBar(
     }
 
     LaunchedEffect(plus) {
-        if (plus) wasPlus = true
-        else {
-            menuOpen = false
-            surfaceOn = false
-            dropHidden = false
+        if (plus) {
+            wasPlus = true
+            if (morph.mode == SearchMode.Search && morph.expand > .9f) {
+                // الشريط مقلص أصلاً: الزر يكبر ويصغر ويتحول لـ +
+                enter.snapTo(0f)
+                entered = true
+                launch {
+                    jelly.snapTo(0f)
+                    jelly.animateTo(1f, tween(1000, easing = LinearEasing))
+                }
+                enter.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+            } else {
+                enter.snapTo(1f)
+                entered = true
+            }
+        } else {
+            entered = false
+            enter.snapTo(1f)
             expanded = false
         }
+        publish()
+    }
+
+    // الزر يتركب أولاً وبعدين نخفي القطرة، وبالرجوع ترجع القطرة قبل ما ينشال، حتى ما يومض
+    LaunchedEffect(button) {
+        if (button) repeat(2) { withFrameNanos { } }
+        dropHidden = button
         publish()
     }
 
@@ -290,7 +319,13 @@ fun LiquidSearchBar(
                     originX = originX,
                     originY = originY,
                     rtl = rtl,
-                    fade = { if (item.key == selectedKey) 1f - plusShow() else 1f },
+                    fade = {
+                        when {
+                            item.key != selectedKey -> 1f
+                            button || dropHidden -> 0f
+                            else -> 1f - plusShow()
+                        }
+                    },
                 )
             }
         }
@@ -298,50 +333,8 @@ fun LiquidSearchBar(
         LaunchedEffect(turn) { snapshotFlow { turn.value to jelly.value }.collect { publish() } }
         LaunchedEffect(pasting) { if (pasting) {
             expanded = false
-            menuOpen = false
-            surfaceOn = false
-            dropHidden = false
             publish()
         } }
-
-        // نركب السطح أولاً وبعدين نفتح القائمة ونخفي القطرة، وبالإغلاق بالعكس
-        LaunchedEffect(surfaceOn) {
-            if (!surfaceOn) return@LaunchedEffect
-            repeat(2) { withFrameNanos { } }
-            dropHidden = true
-            publish()
-            menuOpen = true
-        }
-        // نفس قائمة زر السهم بشريط التحديد
-        if (menuOpen) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                GlasmioCascadingMenu(
-                    anchorBounds = plusBounds,
-                    items = listOf(
-                        GlasmioCascadingMenuItem("إنشاء ملف", "doc.badge.plus", onClick = { onCreate(false) }),
-                        GlasmioCascadingMenuItem("إنشاء مجلد", "folder.badge.plus", onClick = { onCreate(true) }),
-                    ),
-                    title = "إنشاء",
-                    expandedDescription = "مفتوحة",
-                    collapsedDescription = "مغلقة",
-                    onDismiss = {
-                        menuOpen = false
-                        dropHidden = false
-                        publish()
-                        scope.launch {
-                            repeat(2) { withFrameNanos { } }
-                            surfaceOn = false
-                        }
-                    },
-                    backdrop = backdrop,
-                    menuAnchorState = menuAnchor,
-                    useAccentIcons = false,
-                    expandFromAnchor = if (rtl) Alignment.End else Alignment.Start,
-                    itemHeight = 40.dp,
-                    runImmediately = true,
-                )
-            }
-        }
 
         if (split && measured) {
             // زر التبويب الحالي بعد تقلص الشريط
@@ -360,37 +353,62 @@ fun LiquidSearchBar(
                 fun PlusIcon() {
                     val p = turn.value
                     val swap = smooth((p - .35f) / .3f)
+                    val e = entering()
+                    val show = smooth((e - .35f) / .3f)
+                    val blur = max(wave(), sin(e * Math.PI.toFloat())).coerceAtLeast(0f)
                     Box(
-                        Modifier.graphicsLayer { rotationZ = 360f * p }
-                            .blur((5f * wave()).dp, BlurredEdgeTreatment.Unbounded),
+                        Modifier.graphicsLayer { rotationZ = 360f * (p + e) }
+                            .blur((5f * blur).dp, BlurredEdgeTreatment.Unbounded),
                         Alignment.Center,
                     ) {
-                        SfIcon("plus", null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
-                        SfIcon("xmark", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 24.dp)
+                        val tab = items.firstOrNull { it.key == selectedKey }
+                        if (tab != null && show < 1f) {
+                            SfIcon(
+                                tab.symbol, null,
+                                modifier = Modifier.graphicsLayer { alpha = 1f - show },
+                                tint = colors.accent,
+                                size = CompactBottomControlIconSize,
+                                fontSize = 16.sp,
+                                weight = FontWeight.Medium,
+                                fontFeatureSettings = "'ss16' 1",
+                                fitGlyphToBounds = false,
+                            )
+                        }
+                        Canvas(Modifier.size(26.dp).graphicsLayer { alpha = show * (1f - swap) }) {
+                            drawPlus(center, 1f, colors.accent)
+                        }
+                        SfIcon("xmark", null, Modifier.graphicsLayer { alpha = show * swap }, tint = colors.accent, size = 24.dp)
                     }
                 }
-                val ready by remember { derivedStateOf { tick; plusReady() } }
-                if (surfaceOn) {
-                    GlassSurface(
-                        modifier = Modifier.follow { tick; morph.aStart to morph.aEnd }
-                            .onGloballyPositioned { plusBounds = it.boundsInWindow() }
-                            .glasmioMenuAnchor(menuAnchor),
-                        backdrop = backdrop,
-                        shape = CircleShape,
-                        material = NavigationGlassMaterial.RegularMedium,
-                    ) { PlusIcon() }
+                if (button || dropHidden) {
+                    // زر عادي بنفس خصائص زر الرجوع، ويكبر ويصغر بالاتجاهين
+                    Box(
+                        Modifier.follow { tick; morph.aStart to morph.aEnd }
+                            .onGloballyPositioned {
+                                val at = it.positionInRoot()
+                                onPlusPlaced(at.x, at.y, it.size.width.toFloat(), it.size.height.toFloat())
+                            }
+                            .graphicsLayer {
+                                alpha = if (plusHidden) 0f else 1f
+                                scaleX = wide()
+                                scaleY = tall()
+                            },
+                    ) {
+                        GlasmioIconButton(
+                            onClick = {
+                                if (plus) { if (pasting) FileClipboard.clear() else onPlus(colors.accent) }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                                .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" },
+                            backdrop = backdrop,
+                        ) {
+                            Box(Modifier.fillMaxSize(), Alignment.Center) { PlusIcon() }
+                        }
+                    }
                 } else {
                     Box(
                         Modifier.follow { tick; morph.aStart to morph.aEnd }
-                            .graphicsLayer { tick; alpha = plusShow(); scaleX = wide(); scaleY = tall() }
-                            .then(
-                                if (plus && ready) Modifier
-                                    .clickable(remember { MutableInteractionSource() }, null) {
-                                        if (pasting) FileClipboard.clear() else surfaceOn = true
-                                    }
-                                    .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" }
-                                else Modifier,
-                            ),
+                            .graphicsLayer { tick; alpha = plusShow(); scaleX = wide(); scaleY = tall() },
                         Alignment.Center,
                     ) { PlusIcon() }
                 }
