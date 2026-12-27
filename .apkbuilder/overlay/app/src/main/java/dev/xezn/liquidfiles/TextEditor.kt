@@ -90,6 +90,7 @@ class CodeState {
     var binary: ByteArray? = null
     var asking by mutableStateOf(false)
     var editing by mutableIntStateOf(-1)
+    var all by mutableStateOf(false)
     var field by mutableStateOf(TextFieldValue())
     val stamp get() = undo.lastOrNull()?.id ?: 0
     val dirty get() = stamp != savedId
@@ -142,6 +143,12 @@ class CodeState {
     fun type(value: TextFieldValue) {
         val i = editing
         if (i !in lines.indices) return
+        // تحديد الكل بالسطر معناه كل الملف، لأن كل سطر حقل لوحده
+        if (value.text == field.text && value.text.isNotEmpty() && value.selection.min == 0 && value.selection.max == value.text.length) {
+            editing = -1
+            all = true
+            return
+        }
         if (!value.text.startsWith(Z)) {
             if (value.text == lines[i] && i > 0) {
                 val previous = lines[i - 1]
@@ -256,6 +263,27 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
             val screen = with(density) { context.resources.displayMetrics.widthPixels.toDp() }
             val width = with(density) { (longest * char * 1.15f).coerceAtMost(60000f).toDp() } + gutter + 40.dp
             androidx.compose.foundation.text.selection.SelectionContainer {
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            fun copyAll(cut: Boolean) {
+                runCatching { clip.setText(androidx.compose.ui.text.AnnotatedString(state.text())) }
+                    .onSuccess {
+                        if (cut) state.edit(0, state.lines.size, listOf(""))
+                        GlassToast.show(if (cut) "تم قص الكل" else "تم نسخ الكل")
+                    }
+                    .onFailure { GlassToast.show("النص كبير على الحافظة") }
+                state.all = false
+            }
+            io.github.neoruaa.glasmio.ui.GlasmioAlertDialog(
+                visible = state.all,
+                onDismissRequest = { state.all = false },
+                title = "تم تحديد كل النص",
+                message = "${state.lines.size} سطر",
+                buttons = listOfNotNull(
+                    io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec("نسخ الكل", { copyAll(false) }),
+                    io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec("قص الكل", { copyAll(true) }).takeIf { !state.locked },
+                    io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec("إلغاء", { state.all = false }, io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole.Cancel),
+                ),
+            )
             LazyColumn(
                 Modifier.width(maxOf(width, screen)).fillMaxHeight(), state.list,
                 contentPadding = PaddingValues(top = top, bottom = 110.dp),
@@ -263,7 +291,7 @@ private fun CodeView(state: CodeState, colored: Boolean, query: String, current:
                 items(state.lines.size) { i ->
                     val line = state.lines.getOrNull(i) ?: return@items
                     val found = query.isNotEmpty() && line.contains(query, true)
-                    val back = if (i == current) Color(0x66FF9F0A) else if (found) Color(0x33FF9F0A) else Color.Transparent
+                    val back = if (i == current) Color(0x66FF9F0A) else if (found) Color(0x33FF9F0A) else if (state.all) Color(0x660A84FF) else Color.Transparent
                     Row(Modifier.fillMaxWidth().background(back)) {
                         androidx.compose.foundation.text.selection.DisableSelection { Text("${i + 1}", Modifier.width(gutter).padding(end = 10.dp), style = style.copy(color = Color(0xFF6B7385), textAlign = androidx.compose.ui.text.style.TextAlign.End)) }
                         if (state.editing == i) {

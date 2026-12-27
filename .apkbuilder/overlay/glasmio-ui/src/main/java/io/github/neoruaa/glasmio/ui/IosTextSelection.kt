@@ -244,6 +244,7 @@ fun GlasmioTextSelectionMenu(
             }
         }
         if (expanded && moreExpanded && toolbarBounds != null) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             GlasmioCascadingMenu(
                 anchorBounds = toolbarBounds,
                 items = additionalItems.mapIndexed { index, item ->
@@ -268,6 +269,7 @@ fun GlasmioTextSelectionMenu(
                     }
                 },
             )
+            }
         }
     }
 }

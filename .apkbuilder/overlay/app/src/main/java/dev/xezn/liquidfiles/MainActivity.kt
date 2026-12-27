@@ -248,6 +248,7 @@ private fun App(resumes: Int) {
             onDone = { leaving = null; leave() },
         )
         // آخر شي حتى يطلع فوق المحرر والقائمة
+        ConflictDialog()
         PasswordDialog()
         GlassToast.Host(
             backdrop,

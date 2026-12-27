@@ -1,6 +1,11 @@
 package dev.xezn.liquidfiles
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,10 +92,37 @@ fun LiquidSearchBar(
         }
     }
 
+    val pasting = FileClipboard.source != null
+    val turn = animateFloatAsState(if (pasting) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "paste")
+    // يكبر بنص الدوران ويرجع
+    fun wave() = sin(turn.value.coerceIn(0f, 1f) * Math.PI.toFloat())
+    // مطاطية القطرة: العرض والطول يتمددون بالعكس، والاهتزاز يهدأ بالنهاية
+    val jelly = remember { Animatable(1f) }
+    var last by remember { mutableStateOf(pasting) }
+    LaunchedEffect(pasting) {
+        if (pasting != last) {
+            last = pasting
+            jelly.snapTo(0f)
+            jelly.animateTo(1f, tween(1000, easing = LinearEasing))
+        }
+    }
+    fun pop(): Float {
+        val t = (jelly.value / .7f).coerceIn(0f, 1f)
+        return 1f + .2f * sin(t * Math.PI.toFloat())
+    }
+    fun wobble(): Float {
+        val t = jelly.value
+        return .11f * sin(t * 5f * Math.PI.toFloat()) * (1f - t)
+    }
+    fun wide() = pop() * (1f + wobble())
+    fun tall() = pop() * (1f - wobble())
+
     fun publish() {
         if (!measured) return
         frame.value = dropFrame(
-            morph.blobs(originX, originY, rtl), morph.smoothness(), morph.height, density.density,
+            morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
+                if (i == 1) b.copy(w = b.w * wide(), h = b.h * tall()) else b
+            }, morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
         tick++
@@ -223,7 +255,7 @@ fun LiquidSearchBar(
             }
         }
 
-        val pasting = FileClipboard.source != null
+        LaunchedEffect(turn) { snapshotFlow { turn.value to jelly.value }.collect { publish() } }
         LaunchedEffect(pasting) { if (pasting) expanded = false }
 
         if (split && measured) {
@@ -248,7 +280,17 @@ fun LiquidSearchBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(with(density) { (morph.height * density.density).toDp() }), Alignment.Center) {
-                    PasteDrop(pasting, morph.gap.dp, colors.accent, Modifier.fillMaxSize())
+                    val p = turn.value
+                    val swap = smooth((p - .35f) / .3f)
+                    Box(
+                        Modifier.graphicsLayer { scaleX = wide(); scaleY = tall() }
+                            .graphicsLayer { rotationZ = 360f * p }
+                            .blur((9f * wave()).dp, BlurredEdgeTreatment.Unbounded),
+                        Alignment.Center,
+                    ) {
+                        SfIcon(SfSymbol.Search, null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
+                        SfIcon("doc.on.clipboard", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 26.dp)
+                    }
                     if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                 }
                 Text(

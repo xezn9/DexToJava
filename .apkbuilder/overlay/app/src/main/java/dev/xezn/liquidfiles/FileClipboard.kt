@@ -34,7 +34,10 @@ object FileClipboard {
         if (!busy) source = null
     }
 
-    fun paste(context: Context, folder: String?) {
+    /** المجلد اللي بيه نفس الاسم وينتظر قرار المستخدم */
+    var conflict by mutableStateOf<String?>(null)
+
+    fun paste(context: Context, folder: String?, replace: Boolean? = null) {
         val file = source ?: return
         val app = context.applicationContext
         fun toast(text: String) = GlassToast.show(text)
@@ -45,7 +48,15 @@ object FileClipboard {
         val isDir = directory
         busy = true
         scope.launch {
-            runCatching { withPassword { withContext(Dispatchers.IO) { transfer(app, file, isDir, folder, move) } } }
+            val same = file.path == File(folder, file.name).path
+            if (replace == null && !same && runCatching { withPassword { withContext(Dispatchers.IO) { names(app, folder) } } }
+                    .getOrNull()?.contains(file.name) == true
+            ) {
+                busy = false
+                conflict = folder
+                return@launch
+            }
+            runCatching { withPassword { withContext(Dispatchers.IO) { transfer(app, file, isDir, folder, move, replace == true && !same) } } }
                 .onSuccess {
                     source = null
                     toast(if (move) "تم النقل" else "تم اللصق")
@@ -59,7 +70,13 @@ object FileClipboard {
         }
     }
 
-    private fun transfer(context: Context, source: File, isDir: Boolean, folder: String, move: Boolean) {
+    private fun names(context: Context, folder: String): Set<String> = when {
+        Archive.isInside(folder) -> Archive.list(context, folder).map { it.name }.toSet()
+        isRestricted(folder) -> ShizukuAccess.listAll(folder).map { it.name }.toSet()
+        else -> File(folder).list().orEmpty().toSet()
+    }
+
+    private fun transfer(context: Context, source: File, isDir: Boolean, folder: String, move: Boolean, replace: Boolean) {
         val from = source.path
         check(folder != from && !folder.startsWith("$from/") && !folder.startsWith("$from!")) { "ما يمكن لصق الشي داخل نفسه" }
         // القص ولصق بنفس المكان: ما يصير شي
@@ -79,17 +96,21 @@ object FileClipboard {
                 else -> source.also { check(it.exists()) { "الملف الأصلي ما موجود" } }
             }
             // ما نكتب فوق شي موجود: name (1).ext
-            val taken: Set<String> = when {
-                dstInside -> Archive.list(context, folder).map { it.name }.toSet()
-                dstShell -> ShizukuAccess.listAll(folder).map { it.name }.toSet()
-                else -> File(folder).list().orEmpty().toSet()
+            val taken = names(context, folder)
+            val old = File(folder, source.name)
+            val overwrite = replace && source.name in taken
+            if (overwrite) {
+                check(!from.startsWith(old.path + "/") && !from.startsWith(old.path + "!")) { "الأصل موجود داخل الشي اللي تريد تستبدله" }
+                // بالأرشيف وAndroid/data ننحذف القديم أولاً، وبالمجلد العادي بعد ما تكتمل النسخة
+                if (dstInside) Archive.delete(context, old.path)
+                if (dstShell) ShizukuAccess.delete(old.path)
             }
             var name = source.name
             val dot = if (isDir) -1 else name.lastIndexOf('.')
             val base = if (dot > 0) name.substring(0, dot) else name
             val ext = if (dot > 0) name.substring(dot) else ""
             var i = 1
-            while (name in taken) name = "$base (${i++})$ext"
+            while (name in taken && !(overwrite && (dstInside || dstShell))) name = "$base (${i++})$ext"
             val out = File(folder, name)
             when {
                 dstInside -> Archive.add(context, folder, local, name)
@@ -100,13 +121,15 @@ object FileClipboard {
                     throw e
                 }
                 else -> {
-                    if (move && !srcInside && !srcShell && local.renameTo(out)) return
-                    try {
+                    val moved = move && !srcInside && !srcShell && local.renameTo(out)
+                    if (!moved) try {
                         local.copyRecursively(out)
                     } catch (e: Throwable) {
                         out.deleteRecursively()
                         throw e
                     }
+                    if (overwrite) check(old.deleteRecursively() && out.renameTo(old)) { "تعذّر الاستبدال" }
+                    if (moved) return
                 }
             }
             // الأصل ينحذف بس بعد ما يكتمل النسخ
