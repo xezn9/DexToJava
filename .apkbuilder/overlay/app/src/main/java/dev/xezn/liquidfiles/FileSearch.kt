@@ -22,6 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,33 +119,95 @@ private fun Radar(modifier: Modifier) {
     }
 }
 
-@Composable
-fun SearchScreen(folder: String, onPick: (File, Boolean) -> Unit, onClose: () -> Unit) {
-    val context = LocalContext.current.applicationContext
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = remember { FocusRequester() }
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<Hit>()) }
-    var searching by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    // زر البحث بالكيبورد يتخطى المهلة
-    var now by remember { mutableIntStateOf(0) }
-    var usedNow by remember { mutableIntStateOf(0) }
+private const val WIPE_MS = 450
 
-    BackHandler(onBack = onClose)
+/** حقل الكتابة داخل شريط البحث نفسه */
+@Composable
+fun SearchInput(query: String, onQuery: (String) -> Unit, onSubmit: () -> Unit, focus: FocusRequester, modifier: Modifier) {
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
         withFrameNanos { }
         focus.requestFocus()
         keyboard?.show()
     }
-    LaunchedEffect(query, now) {
+    Box(modifier) {
+        if (query.isEmpty()) Text("بحث", color = SearchBlue, fontSize = 17.sp)
+        BasicTextField(
+            query, onQuery, Modifier.fillMaxWidth().focusRequester(focus),
+            textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
+            cursorBrush = SolidColor(SearchBlue), singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit(); keyboard?.hide() }),
+        )
+    }
+}
+
+/** يبدل بين الملفات والنتائج: القديم يختفي تدريجياً من الأعلى للأسفل، والجديد يظهر بنفس الاتجاه */
+@Composable
+fun SearchSwap(searching: Boolean, results: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val wipe = remember { Animatable(1f) }
+    var hiding by remember { mutableStateOf(false) }
+    var onResults by remember { mutableStateOf(searching) }
+    LaunchedEffect(searching) {
+        if (searching != onResults) {
+            if (!hiding) {
+                wipe.snapTo(0f)
+                hiding = true
+            }
+            wipe.animateTo(1f, tween(WIPE_MS))
+            onResults = searching
+            wipe.snapTo(0f)
+            hiding = false
+        } else if (hiding) {
+            // انلغى قبل ما يكمل الاختفاء
+            wipe.snapTo(0f)
+            hiding = false
+        }
+        wipe.animateTo(1f, tween(WIPE_MS))
+    }
+    val mask = Modifier
+        .graphicsLayer {
+            compositingStrategy = if (hiding || wipe.value < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }
+        .drawWithContent {
+            drawContent()
+            val p = wipe.value
+            if (hiding || p < 1f) {
+                val soft = size.height * .3f
+                val edge = p * (size.height + soft)
+                val colors = listOf(Color.Transparent, Color.Black)
+                drawRect(
+                    Brush.verticalGradient(if (hiding) colors else colors.reversed(), edge - soft, edge),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().then(if (onResults) Modifier else mask)
+                .drawWithContent { if (!onResults) drawContent() },
+        ) { content() }
+        if (onResults) Box(Modifier.fillMaxSize().then(mask)) { results() }
+    }
+}
+
+/** النتائج بمكان الملفات نفسه */
+@Composable
+fun SearchResults(folder: String, query: String, submit: Int, onPick: (File, Boolean) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    var results by remember { mutableStateOf(emptyList<Hit>()) }
+    var searching by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    // زر البحث بالكيبورد يتخطى المهلة
+    var used by remember { mutableIntStateOf(submit) }
+    LaunchedEffect(query, submit) {
         results = emptyList()
         searching = false
         done = false
         val wanted = query.trim()
         if (wanted.isEmpty()) return@LaunchedEffect
-        if (now == usedNow) delay(TYPING_DELAY_MS)
-        usedNow = now
+        if (submit == used) delay(TYPING_DELAY_MS)
+        used = submit
         searching = true
         val start = SystemClock.uptimeMillis()
         search(context, folder, wanted).collect { results = it }
@@ -149,32 +215,20 @@ fun SearchScreen(folder: String, onPick: (File, Boolean) -> Unit, onClose: () ->
         searching = false
         done = true
     }
-
-    Column(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }
-            .statusBarsPadding().navigationBarsPadding().imePadding(),
-    ) {
-        val place = if (folder == storageRoot.path) "هاتفي" else File(folder).name.removeSuffix("!")
-        Text(
-            when {
-                done -> "${results.size} نتيجة في $place"
-                searching -> "جاري البحث… ${results.size}"
-                else -> "البحث في $place"
-            },
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            when {
-                searching && results.isEmpty() -> Radar(Modifier.size(180.dp))
-                done && results.isEmpty() -> Text("ما لكينا شي", color = Gray, fontSize = 16.sp)
-                results.isEmpty() -> Text("اكتب اسم الملف أو المجلد", color = Gray, fontSize = 15.sp)
-                else -> Column(Modifier.fillMaxSize()) {
-                    if (searching) Radar(Modifier.size(56.dp).align(Alignment.CenterHorizontally))
-                    LazyColumn(Modifier.fillMaxSize()) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
+    val bottom = 100.dp + WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+    val place = if (folder == storageRoot.path) "هاتفي" else File(folder).name.removeSuffix("!")
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
+        TopBlur(height = 80.dp) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                when {
+                    searching && results.isEmpty() -> Radar(Modifier.padding(bottom = bottom).size(180.dp))
+                    done && results.isEmpty() -> Text("ما لكينا شي", Modifier.padding(bottom = bottom), color = Gray, fontSize = 16.sp)
+                    results.isEmpty() -> Text("اكتب اسم الملف أو المجلد", Modifier.padding(bottom = bottom), color = Gray, fontSize = 15.sp)
+                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = bottom)) {
                         items(results) { hit ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { keyboard?.hide(); onPick(hit.file, hit.isDir) }
+                                Modifier.fillMaxWidth().clickable { onPick(hit.file, hit.isDir) }
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -194,29 +248,15 @@ fun SearchScreen(folder: String, onPick: (File, Boolean) -> Unit, onClose: () ->
                 }
             }
         }
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).height(52.dp).background(Color(0xFF1C1C1E), CircleShape).padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SfIcon(SfSymbol.Search, null, tint = SearchBlue, size = 22.dp)
-                Box(Modifier.weight(1f).padding(start = 10.dp)) {
-                    if (query.isEmpty()) Text("بحث", color = Gray, fontSize = 17.sp)
-                    BasicTextField(
-                        query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                        textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
-                        cursorBrush = SolidColor(SearchBlue), singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { now++; keyboard?.hide() }),
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier.size(52.dp).background(Color(0xFF1C1C1E), CircleShape)
-                    .clickable { keyboard?.hide(); onClose() },
-                Alignment.Center,
-            ) { SfIcon("xmark", "إغلاق", tint = Color.White, size = 20.dp) }
+        // مكان العنوان: بين زر الرجوع وزر النقاط
+        Column(
+            Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(start = 76.dp, end = 18.dp + DUAL_WIDTH + 10.dp, top = 8.dp).heightIn(min = 48.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("البحث في $place", color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (searching || done) Text("${results.size} نتيجة", color = Gray, fontSize = 12.sp)
         }
+        if (searching && results.isNotEmpty()) Radar(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom).size(56.dp))
     }
 }

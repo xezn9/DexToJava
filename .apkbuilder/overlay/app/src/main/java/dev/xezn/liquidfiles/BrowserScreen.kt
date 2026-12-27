@@ -136,6 +136,20 @@ private fun load(context: Context, path: String): List<Entry> {
     return all.filterNot { it.file.name.startsWith(".") }
 }
 
+/** كل كم نفحص المجلد المفتوح */
+private const val WATCH_MS = 1000L
+
+/** بصمة خفيفة للمجلد: الأسماء والأحجام والأوقات، تتغير إذا انضاف أو انمسح أو كبر ملف */
+private fun snapshot(path: String): Int? = runCatching {
+    if (isRestricted(path)) {
+        ShizukuAccess.list(path).filterNot { it.name.startsWith(".") }
+            .map { "${it.name}/${it.size}/${it.modified}" }.toSet().hashCode()
+    } else {
+        File(path).listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+            .map { "${it.name}/${it.length()}/${it.lastModified()}" }.toSet().hashCode()
+    }
+}.getOrNull()
+
 /** التطبيقات الثانية ما تكدر تقرا Android/data، فننسخ الملف للكاش ونفتح النسخة */
 internal fun copyToCache(context: Context, file: File): File {
     val dir = File(context.cacheDir, "shizuku")
@@ -218,6 +232,26 @@ fun BrowserScreen(
             }
         }
     }
+    // تحديث فوري: نراقب المجلد طول ما التطبيق ظاهر، ونعيد تحميله بس إذا تغير شي
+    LaunchedEffect(path, allowed, ready) {
+        if (!allowed || (restricted && !ready) || Archive.isInside(path)) return@LaunchedEffect
+        val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        var last: Int? = null
+        while (true) {
+            var wait = WATCH_MS
+            if (lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) != false) {
+                val start = android.os.SystemClock.uptimeMillis()
+                val now = withContext(Dispatchers.IO) { snapshot(path) }
+                if (now != null) {
+                    if (last != null && now != last) changes++
+                    last = now
+                }
+                // المجلد الضخم نفحصه على راحتنا حتى ما يصرف بطارية
+                wait = maxOf(WATCH_MS, (android.os.SystemClock.uptimeMillis() - start) * 10)
+            }
+            kotlinx.coroutines.delay(wait)
+        }
+    }
     // الصورة تنفتح بضغطة وحدة، وداخل أرشيف أو Android/data نطلع نسخة أولاً
     var opening by remember(path) { mutableStateOf(false) }
     fun openImage(file: File) {
@@ -289,6 +323,17 @@ fun BrowserScreen(
                     if (shownOrder != order) {
                         shownOrder = order
                         listState.requestScrollToItem(0)
+                    }
+                }
+                // إذا إنت بأول القائمة، الملف الجديد يبين فوراً وما يختبي فوق
+                val shown = remember { arrayOf(list) }
+                SideEffect {
+                    if (shown[0] !== list) {
+                        shown[0] = list
+                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                            listState.requestScrollToItem(0)
+                        }
+                        if (Selection.active) Selection.visible = list.map { it.file.path }
                     }
                 }
                 val reveal = Reveal.path

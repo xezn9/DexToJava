@@ -33,6 +33,8 @@ import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
@@ -109,8 +111,19 @@ private fun App(resumes: Int) {
     val backdrop = rememberLayerBackdrop()
     val inBrowser = selected == 1 && path != null
     var creating by remember { mutableStateOf<CreateRequest?>(null) }
-    // المجلد اللي نبحث بيه، أو null إذا البحث مسدود
-    var searchIn by rememberSaveable { mutableStateOf<String?>(null) }
+    // البحث: مفتوح لو لا، وين يبحث، وشنو المكتوب
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var searchFolder by rememberSaveable { mutableStateOf(storageRoot.path) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var submit by remember { mutableIntStateOf(0) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(searching) {
+        if (!searching) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
     // الملف المفتوح بالمحرر أو العارض
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingReadOnly by rememberSaveable { mutableStateOf(false) }
@@ -133,6 +146,10 @@ private fun App(resumes: Int) {
     LaunchedEffect(path, selected) { Selection.clear() }
 
     fun up() {
+        if (searching) {
+            searching = false
+            return
+        }
         // الرجوع يلغي التحديد أولاً
         if (inBrowser && Selection.active) return Selection.clear()
         val current = path ?: return
@@ -140,6 +157,7 @@ private fun App(resumes: Int) {
         if (apk != null) leaving = apk else leave()
     }
     BackHandler(inBrowser) { up() }
+    BackHandler(searching) { searching = false }
 
     // النوافذ المنبثقة تحتاج هذي حتى تطمس الواجهة اللي وراها
     GlasmioBackdropProvider(backdrop) {
@@ -148,6 +166,22 @@ private fun App(resumes: Int) {
             Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }
                 .layerBackdrop(backdrop).background(Color.Black),
         ) {
+            SearchSwap(
+                searching,
+                results = {
+                    SearchResults(searchFolder, query, submit) { file, isDir ->
+                        searching = false
+                        Selection.clear()
+                        selected = 1
+                        // المجلد ندخله، والملف نروح لمكانه ونضويه
+                        if (isDir) path = file.path
+                        else {
+                            Reveal.path = file.path
+                            path = file.parent
+                        }
+                    }
+                },
+            ) {
             when {
                 selected == 0 -> EmptyScreen("حديثة")
                 selected == 2 -> EmptyScreen("الإعدادات")
@@ -192,16 +226,21 @@ private fun App(resumes: Int) {
                     }
                 }
             }
+            }
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
           Box(Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
+            // الشريط يصعد فوق الكيبورد، ويبقى وياه لحد ما ينزل كله
+            val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+            var lifted by remember { mutableStateOf(false) }
+            if (searching) lifted = true else if (imeBottom == 0) lifted = false
             LiquidSearchBar(
                 split = true,
                 items = tabs,
                 selectedKey = selected,
                 backdrop = backdrop,
                 barModifier = Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp),
+                    .navigationBarsPadding().then(if (lifted) Modifier.imePadding() else Modifier).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp),
                 modifier = Modifier.fillMaxSize(),
                 onMerged = {},
                 plus = inBrowser,
@@ -210,7 +249,18 @@ private fun App(resumes: Int) {
                 selectCount = if (inBrowser) Selection.paths.size else 0,
                 onSelectAll = Selection::selectAll,
                 onDeselectAll = Selection::clear,
-                onSearch = { searchIn = path },
+                searching = searching,
+                query = query,
+                onQuery = { query = it },
+                onSubmit = { submit++ },
+                onSearch = {
+                    // بالتصفح يبحث بالمجلد الحالي، وبغيره بكل الهاتف
+                    searchFolder = path.takeIf { selected == 1 } ?: storageRoot.path
+                    query = ""
+                    Selection.clear()
+                    searching = true
+                },
+                onCloseSearch = { searching = false },
             ) {
                 GlasmioNavigationBar(
                     items = tabs,
@@ -286,22 +336,6 @@ private fun App(resumes: Int) {
             }
             CreateDialog(creating, onCreated = { viewingReadOnly = false; viewing = it }) { creating = null }
           }
-        }
-        searchIn?.let { folder ->
-            SearchScreen(
-                folder,
-                onPick = { file, isDir ->
-                    searchIn = null
-                    Selection.clear()
-                    // المجلد ندخله، والملف نروح لمكانه ونضويه
-                    if (isDir) path = file.path
-                    else {
-                        Reveal.path = file.path
-                        path = file.parent
-                    }
-                },
-                onClose = { searchIn = null },
-            )
         }
         // الملف يدخل من اليسار ويطلع لليسار، مثل المجلدات
         val viewer = updateTransition(viewing, label = "viewer")

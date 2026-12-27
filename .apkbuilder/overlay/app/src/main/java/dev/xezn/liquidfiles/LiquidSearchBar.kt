@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
@@ -85,8 +87,13 @@ fun LiquidSearchBar(
     selectCount: Int = 0,
     onSelectAll: () -> Unit = {},
     onDeselectAll: () -> Unit = {},
-    /** داخل المجلدات: ضغطة حقل البحث تفتح البحث */
+    /** البحث يصير داخل الحقل نفسه */
+    searching: Boolean = false,
+    query: String = "",
+    onQuery: (String) -> Unit = {},
+    onSubmit: () -> Unit = {},
     onSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
     bar: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -144,15 +151,32 @@ fun LiquidSearchBar(
     }
 
     val pasting = FileClipboard.items.isNotEmpty()
-    val turn = animateFloatAsState(if (pasting) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "paste")
+    // دوران الزر وتحوله لـ X: وقت اللصق أو البحث
+    val cross = pasting || searching
+    val turn = animateFloatAsState(if (cross) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "cross")
+    // أيقونة الحقل تتحول للصق بس
+    val paste = animateFloatAsState(if (pasting) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "paste")
+    val crossing by remember { derivedStateOf { turn.value > 0f } }
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // إذا انفتح البحث والشريط كامل، يرجع كامل بعد الإغلاق
+    var fromBar by remember { mutableStateOf(false) }
+    LaunchedEffect(searching) {
+        if (!searching && fromBar) {
+            fromBar = false
+            expanded = false
+        }
+    }
+    // وصول الزر الدائري لمكانه
+    fun arrive() = smooth((morph.expand - .45f) / .35f)
     // يكبر بنص الدوران ويرجع
     fun wave() = sin(turn.value.coerceIn(0f, 1f) * Math.PI.toFloat())
     // مطاطية القطرة: العرض والطول يتمددون بالعكس، والاهتزاز يهدأ بالنهاية
     val jelly = remember { Animatable(1f) }
-    var last by remember { mutableStateOf(pasting) }
-    LaunchedEffect(pasting) {
-        if (pasting != last) {
-            last = pasting
+    var last by remember { mutableStateOf(cross) }
+    LaunchedEffect(cross) {
+        if (cross != last) {
+            last = cross
             jelly.snapTo(0f)
             jelly.animateTo(1f, tween(1000, easing = LinearEasing))
         }
@@ -176,7 +200,12 @@ fun LiquidSearchBar(
         // بعد ما يستلمون الأزرار العادية ما تبقى أي قطرة نرسمها
         if (!dropHidden) frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
-                if (i == 1) b.copy(w = b.w * soft(wide()), h = b.h * soft(tall())) else b
+                when {
+                    i == 1 -> b.copy(w = b.w * soft(wide()), h = b.h * soft(tall()))
+                    // زر التبويب المتقلص يكبر ويصغر وهو يتحول
+                    !plusNow && morph.expand > .5f -> b.copy(w = b.w * wide(), h = b.h * tall())
+                    else -> b
+                }
             }, morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
@@ -349,6 +378,7 @@ fun LiquidSearchBar(
                         when {
                             item.key != selectedKey -> 1f
                             button || dropHidden || merge() > 0f -> 0f
+                            !plusNow && !wasPlus && (searching || (crossing && !pasting)) -> 1f - arrive()
                             else -> 1f - plusShow()
                         }
                     },
@@ -414,11 +444,43 @@ fun LiquidSearchBar(
 
         if (split && measured) {
             // زر التبويب الحالي بعد تقلص الشريط
+            // زر التبويب المتقلص يتحول لـ X بنفس حركة زر +
+            if (!plus && !wasPlus && (searching || (crossing && !pasting))) {
+                Box(
+                    Modifier.follow { tick; morph.aStart to morph.aEnd }
+                        .graphicsLayer { tick; alpha = arrive(); scaleX = wide(); scaleY = tall() },
+                    Alignment.Center,
+                ) {
+                    val p = turn.value
+                    val swap = smooth((p - .35f) / .3f)
+                    Box(
+                        Modifier.graphicsLayer { rotationZ = 360f * p }
+                            .blur((5f * sin(p * Math.PI.toFloat()).coerceAtLeast(0f)).dp, BlurredEdgeTreatment.Unbounded),
+                        Alignment.Center,
+                    ) {
+                        items.firstOrNull { it.key == selectedKey }?.let {
+                            SfIcon(
+                                it.symbol, null,
+                                modifier = Modifier.graphicsLayer { alpha = 1f - swap },
+                                tint = colors.accent,
+                                size = CompactBottomControlIconSize,
+                                fontSize = 16.sp,
+                                weight = FontWeight.Medium,
+                                fontFeatureSettings = "'ss16' 1",
+                                fitGlyphToBounds = false,
+                            )
+                        }
+                        SfIcon("xmark", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 24.dp)
+                    }
+                }
+            }
             if (expanded && !plus) {
                 Box(
                     Modifier.follow { tick; morph.aStart to morph.aEnd }
-                        .clickable(remember { MutableInteractionSource() }, null) { expanded = false }
-                        .semantics { contentDescription = "رجوع للشريط" },
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            if (searching) onCloseSearch() else expanded = false
+                        }
+                        .semantics { contentDescription = if (searching) "إغلاق البحث" else "رجوع للشريط" },
                 ) {}
             }
             val holding by remember { derivedStateOf { tick; morph.expand > .45f } }
@@ -468,10 +530,11 @@ fun LiquidSearchBar(
                     ) {
                         GlasmioIconButton(
                             onClick = {
-                                if (plus) { if (pasting) FileClipboard.clear() else menuOpen = true }
+                                if (searching) onCloseSearch()
+                                else if (plus) { if (pasting) FileClipboard.clear() else menuOpen = true }
                             },
                             modifier = Modifier.fillMaxSize().glasmioMenuAnchor(menuAnchor)
-                                .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" },
+                                .semantics { contentDescription = if (searching) "إغلاق البحث" else if (pasting) "إلغاء" else "إنشاء" },
                             backdrop = backdrop,
                         ) {
                             Box(Modifier.fillMaxSize(), Alignment.Center) { PlusIcon() }
@@ -509,11 +572,11 @@ fun LiquidSearchBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(with(density) { (morph.height * density.density).toDp() }), Alignment.Center) {
-                            val p = turn.value
+                            val p = paste.value
                             val swap = smooth((p - .35f) / .3f)
                             Box(
                                 Modifier.graphicsLayer { rotationZ = 360f * p }
-                                    .blur((9f * wave()).dp, BlurredEdgeTreatment.Unbounded),
+                                    .blur((9f * sin(p * Math.PI.toFloat()).coerceAtLeast(0f)).dp, BlurredEdgeTreatment.Unbounded),
                                 Alignment.Center,
                             ) {
                                 SfIcon(SfSymbol.Search, null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
@@ -521,7 +584,8 @@ fun LiquidSearchBar(
                             }
                             if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                         }
-                        Text(
+                        if (searching) SearchInput(query, onQuery, onSubmit, field, Modifier.weight(1f).padding(end = 18.dp))
+                        else Text(
                             if (pasting) "لصق" else "بحث",
                             color = colors.accent,
                             maxLines = 1,
@@ -535,13 +599,22 @@ fun LiquidSearchBar(
             // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
             val onField: () -> Unit = {
                 when {
+                    searching -> {
+                        field.requestFocus()
+                        keyboard?.show()
+                    }
                     choosing -> selectOpen = true
                     pasting -> onPaste()
-                    plus -> onSearch()
-                    else -> expanded = true
+                    else -> {
+                        if (!plus) {
+                            fromBar = !expanded
+                            expanded = true
+                        }
+                        onSearch()
+                    }
                 }
             }
-            val field = Modifier.follow { tick; morph.bStart to morph.bEnd }
+            val place = Modifier.follow { tick; morph.bStart to morph.bEnd }
                 .graphicsLayer {
                     tick
                     alpha = smooth((morph.split - .4f) / .6f)
@@ -554,7 +627,7 @@ fun LiquidSearchBar(
             val anchor = if (choosing || selectOpen) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
             if (button || dropHidden) {
                 // زر عادي بنفس خصائص زر X
-                Box(field.onGloballyPositioned { fieldBounds = it.boundsInWindow() }, propagateMinConstraints = true) {
+                Box(place.onGloballyPositioned { fieldBounds = it.boundsInWindow() }, propagateMinConstraints = true) {
                     GlassSurface(
                         modifier = Modifier.fillMaxSize().then(anchor).then(label),
                         backdrop = backdrop,
@@ -565,7 +638,7 @@ fun LiquidSearchBar(
                 }
             } else {
                 Box(
-                    field.clickable(remember { MutableInteractionSource() }, null, onClick = onField).then(label),
+                    place.clickable(remember { MutableInteractionSource() }, null, onClick = onField).then(label),
                     Alignment.CenterStart,
                 ) { FieldContent() }
             }
