@@ -59,6 +59,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioNavigationPlatterHost
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationPlatterHost
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -89,13 +90,18 @@ fun LiquidSearchBar(
     var tick by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     val plusNow by rememberUpdatedState(plus)
-    val plusAmount = animateFloatAsState(if (plus) 1f else 0f, tween(220), label = "plus")
+    // يبقى + ظاهر أثناء الرجوع لحد ما ينكمش البحث، حتى ما يختفي فجأة
+    var wasPlus by remember { mutableStateOf(false) }
+    // السطح الزجاجي يتركب بس وقت القائمة، وبغيرها القطرة نفسها هي الزر
+    var surfaceOn by remember { mutableStateOf(false) }
+    var dropHidden by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var plusBounds by remember { mutableStateOf<Rect?>(null) }
     val menuAnchor = rememberGlasmioMenuAnchorState()
     // بعد ما تستقر الحركة يستلم زر زجاجي حقيقي مكان القطرة، حتى يتحول لقائمة
     fun plusReady() = plusNow && morph.idle && morph.mode == SearchMode.Search
-    fun plusShow() = plusAmount.value * smooth((morph.expand - .4f) / .6f)
+    fun plusShow() = if (plusNow || wasPlus) smooth((morph.expand - .45f) / .35f) else 0f
     var originX by remember { mutableFloatStateOf(0f) }
     var originY by remember { mutableFloatStateOf(0f) }
     var measured by remember { mutableStateOf(false) }
@@ -143,15 +149,18 @@ fun LiquidSearchBar(
         frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
                 if (i == 1) b.copy(w = b.w * soft(wide()), h = b.h * soft(tall())) else b
-            }.drop(if (plusReady()) 1 else 0), morph.smoothness(), morph.height, density.density,
+            }.drop(if (dropHidden) 1 else 0), morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
         tick++
     }
 
     LaunchedEffect(plus) {
-        if (!plus) {
+        if (plus) wasPlus = true
+        else {
             menuOpen = false
+            surfaceOn = false
+            dropHidden = false
             expanded = false
         }
         publish()
@@ -290,8 +299,19 @@ fun LiquidSearchBar(
         LaunchedEffect(pasting) { if (pasting) {
             expanded = false
             menuOpen = false
+            surfaceOn = false
+            dropHidden = false
+            publish()
         } }
 
+        // نركب السطح أولاً وبعدين نفتح القائمة ونخفي القطرة، وبالإغلاق بالعكس
+        LaunchedEffect(surfaceOn) {
+            if (!surfaceOn) return@LaunchedEffect
+            repeat(2) { withFrameNanos { } }
+            dropHidden = true
+            publish()
+            menuOpen = true
+        }
         // نفس قائمة زر السهم بشريط التحديد
         if (menuOpen) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -304,7 +324,15 @@ fun LiquidSearchBar(
                     title = "إنشاء",
                     expandedDescription = "مفتوحة",
                     collapsedDescription = "مغلقة",
-                    onDismiss = { menuOpen = false },
+                    onDismiss = {
+                        menuOpen = false
+                        dropHidden = false
+                        publish()
+                        scope.launch {
+                            repeat(2) { withFrameNanos { } }
+                            surfaceOn = false
+                        }
+                    },
                     backdrop = backdrop,
                     menuAnchorState = menuAnchor,
                     useAccentIcons = false,
@@ -324,7 +352,9 @@ fun LiquidSearchBar(
                         .semantics { contentDescription = "رجوع للشريط" },
                 ) {}
             }
-            if (plus) {
+            val holding by remember { derivedStateOf { tick; morph.expand > .45f } }
+            SideEffect { if (!plus && !holding) wasPlus = false }
+            if (plus || (wasPlus && holding)) {
                 // + يدور ويتغبش ويتحول لـ X أثناء النسخ أو القص
                 @Composable
                 fun PlusIcon() {
@@ -340,22 +370,27 @@ fun LiquidSearchBar(
                     }
                 }
                 val ready by remember { derivedStateOf { tick; plusReady() } }
-                if (ready) {
+                if (surfaceOn) {
                     GlassSurface(
                         modifier = Modifier.follow { tick; morph.aStart to morph.aEnd }
                             .onGloballyPositioned { plusBounds = it.boundsInWindow() }
-                            .glasmioMenuAnchor(menuAnchor)
-                            .graphicsLayer { scaleX = wide(); scaleY = tall() }
-                            .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" },
+                            .glasmioMenuAnchor(menuAnchor),
                         backdrop = backdrop,
                         shape = CircleShape,
                         material = NavigationGlassMaterial.RegularMedium,
-                        onClick = { if (pasting) FileClipboard.clear() else menuOpen = true },
                     ) { PlusIcon() }
                 } else {
                     Box(
                         Modifier.follow { tick; morph.aStart to morph.aEnd }
-                            .graphicsLayer { tick; alpha = plusShow(); scaleX = wide(); scaleY = tall() },
+                            .graphicsLayer { tick; alpha = plusShow(); scaleX = wide(); scaleY = tall() }
+                            .then(
+                                if (plus && ready) Modifier
+                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                        if (pasting) FileClipboard.clear() else surfaceOn = true
+                                    }
+                                    .semantics { contentDescription = if (pasting) "إلغاء" else "إنشاء" }
+                                else Modifier,
+                            ),
                         Alignment.Center,
                     ) { PlusIcon() }
                 }
