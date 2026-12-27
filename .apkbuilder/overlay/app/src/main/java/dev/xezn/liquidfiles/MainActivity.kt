@@ -38,6 +38,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
@@ -250,6 +253,17 @@ private fun App(resumes: Int) {
                             )
                         },
                         title = "فرز حسب",
+                        // عنوان يوضح إن هاي قائمة الفرز
+                        headerContentHeight = 36.dp,
+                        headerContent = {
+                            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                                Text("فرز حسب", color = Color(0xFF8E8E93), fontSize = 14.sp)
+                                HorizontalDivider(
+                                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp),
+                                    color = Color.White.copy(alpha = .12f),
+                                )
+                            }
+                        },
                         expandedDescription = "مفتوحة",
                         collapsedDescription = "مغلقة",
                         onDismiss = { sortOpen = false },

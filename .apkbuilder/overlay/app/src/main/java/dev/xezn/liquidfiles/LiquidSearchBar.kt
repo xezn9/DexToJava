@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import io.github.neoruaa.glasmio.glass.GlassSurface
 import com.kyant.shapes.Capsule
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -148,10 +150,11 @@ fun LiquidSearchBar(
 
     fun publish() {
         if (!measured) return
-        frame.value = dropFrame(
+        // بعد ما يستلمون الأزرار العادية ما تبقى أي قطرة نرسمها
+        if (!dropHidden) frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
                 if (i == 1) b.copy(w = b.w * soft(wide()), h = b.h * soft(tall())) else b
-            }.drop(if (dropHidden) 1 else 0), morph.smoothness(), morph.height, density.density,
+            }, morph.smoothness(), morph.height, density.density,
         )
         host.platterHidden = !(morph.idle && morph.mode == SearchMode.Bar)
         tick++
@@ -239,7 +242,7 @@ fun LiquidSearchBar(
         // نسجّل زجاج الشريط حتى المؤشر المتحرك ياخذ نفس لون المؤشر الأصلي بالضبط
         val dropBackdrop = rememberLayerBackdrop()
         Box(Modifier.fillMaxSize().layerBackdrop(dropBackdrop)) {
-            GlassDrop(frame, host, backdrop, grabbed = false)
+            if (!dropHidden) GlassDrop(frame, host, backdrop, grabbed = false)
         }
         val material = host.materialContext ?: rememberGlassMaterialContext()
         val leaving by remember { derivedStateOf { tick; morph.expand > .001f } }
@@ -428,39 +431,67 @@ fun LiquidSearchBar(
                 }
             }
 
-            // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
-            Row(
-                Modifier.follow { tick; morph.bStart to morph.bEnd }
-                    .graphicsLayer {
+            // الأيقونة والكلمة: تكبر وتصغر بنفس مقدار زر + وزر X
+            @Composable
+            fun FieldContent() {
+                Row(
+                    Modifier.graphicsLayer {
                         tick
-                        alpha = smooth((morph.split - .4f) / .6f)
-                        scaleX = soft(wide())
-                        scaleY = soft(tall())
+                        // الحقل نفسه يهتز أخف، فنكمل الفرق هنا للمحتوى
+                        scaleX = wide() / soft(wide())
+                        scaleY = tall() / soft(tall())
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(with(density) { (morph.height * density.density).toDp() }), Alignment.Center) {
+                        val p = turn.value
+                        val swap = smooth((p - .35f) / .3f)
+                        Box(
+                            Modifier.graphicsLayer { rotationZ = 360f * p }
+                                .blur((9f * wave()).dp, BlurredEdgeTreatment.Unbounded),
+                            Alignment.Center,
+                        ) {
+                            SfIcon(SfSymbol.Search, null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
+                            SfIcon("doc.on.clipboard", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 26.dp)
+                        }
+                        if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                     }
-                    .clickable(remember { MutableInteractionSource() }, null) { if (pasting) onPaste() else expanded = true }
-                    .semantics { contentDescription = if (pasting) "لصق" else "بحث" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(with(density) { (morph.height * density.density).toDp() }), Alignment.Center) {
-                    val p = turn.value
-                    val swap = smooth((p - .35f) / .3f)
-                    Box(
-                        Modifier.graphicsLayer { rotationZ = 360f * p }
-                            .blur((9f * wave()).dp, BlurredEdgeTreatment.Unbounded),
-                        Alignment.Center,
-                    ) {
-                        SfIcon(SfSymbol.Search, null, Modifier.graphicsLayer { alpha = 1f - swap }, tint = colors.accent, size = 26.dp)
-                        SfIcon("doc.on.clipboard", null, Modifier.graphicsLayer { alpha = swap }, tint = colors.accent, size = 26.dp)
-                    }
-                    if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
+                    Text(
+                        if (pasting) "لصق" else "بحث",
+                        color = colors.accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.graphicsLayer { tick; alpha = smooth((morph.expand - .6f) / .4f) },
+                    )
                 }
-                Text(
-                    if (pasting) "لصق" else "بحث",
-                    color = colors.accent,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.graphicsLayer { tick; alpha = smooth((morph.expand - .6f) / .4f) },
-                )
+            }
+
+            // قطرة البحث ثم حقل البحث (بدون فتح الكيبورد)
+            val onField = { if (pasting) onPaste() else expanded = true }
+            val field = Modifier.follow { tick; morph.bStart to morph.bEnd }
+                .graphicsLayer {
+                    tick
+                    alpha = smooth((morph.split - .4f) / .6f)
+                    scaleX = soft(wide())
+                    scaleY = soft(tall())
+                }
+            val label = Modifier.semantics { contentDescription = if (pasting) "لصق" else "بحث" }
+            if (button || dropHidden) {
+                // زر عادي بنفس خصائص زر X
+                Box(field, propagateMinConstraints = true) {
+                    GlassSurface(
+                        modifier = Modifier.fillMaxSize().then(label),
+                        backdrop = backdrop,
+                        shape = CircleShape,
+                        onClick = onField,
+                        contentAlignment = Alignment.CenterStart,
+                    ) { FieldContent() }
+                }
+            } else {
+                Box(
+                    field.clickable(remember { MutableInteractionSource() }, null, onClick = onField).then(label),
+                    Alignment.CenterStart,
+                ) { FieldContent() }
             }
         }
     }

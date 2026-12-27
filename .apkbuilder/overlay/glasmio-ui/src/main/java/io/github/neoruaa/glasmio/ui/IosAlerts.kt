@@ -524,7 +524,7 @@ fun GlasmioAlertTextField(
                         color = colors.tertiaryContent,
                     )
                 }
-                innerTextField()
+                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { innerTextField() }
             }
         },
     )

@@ -344,7 +344,9 @@ fun GlasmioEditableText(
             modifier = fieldModifier,
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = if (singleLine && layoutDirection == LayoutDirection.Rtl) textStyle.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Right) else textStyle,
+            // The line is anchored to the side its own script starts from, so deleting at the end
+            // moves the caret toward the word instead of dragging the word across the field.
+            textStyle = if (singleLine) textStyle.anchoredToScript(value.text, layoutDirection) else textStyle,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             singleLine = singleLine,
@@ -402,6 +404,24 @@ fun GlasmioEditableText(
             },
         )
     }
+}
+
+/** Empty or neutral-only text (digits, punctuation) follows the surrounding layout. */
+private fun TextStyle.anchoredToScript(text: String, fallback: LayoutDirection): TextStyle {
+    var rtl = fallback == LayoutDirection.Rtl
+    for (char in text) {
+        val direction = Character.getDirectionality(char)
+        if (direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT) { rtl = false; break }
+        if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+            direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+        ) { rtl = true; break }
+    }
+    return copy(
+        textAlign = if (rtl) androidx.compose.ui.text.style.TextAlign.Right
+        else androidx.compose.ui.text.style.TextAlign.Left,
+        textDirection = if (rtl) androidx.compose.ui.text.style.TextDirection.Rtl
+        else androidx.compose.ui.text.style.TextDirection.Ltr,
+    )
 }
 
 @Composable
