@@ -206,6 +206,8 @@ fun GlasmioCascadingMenu(
     separatorHeight: Dp = MenuSeparatorHeight,
     /** ينفذ الزر فوراً بدل ما ينتظر حركة إغلاق القائمة */
     runImmediately: Boolean = false,
+    /** الضغط على مكان الزر أثناء الحركة يعكسها (فتح/إغلاق) من وين ما وصلت */
+    reopenFromAnchor: Boolean = false,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -362,6 +364,16 @@ fun GlasmioCascadingMenu(
         open = false
     }
 
+    // يعكس الحركة: يسد القائمة وهي تنفتح، ويرجع يفتحها وهي تنسد
+    val anchorTap: () -> Unit = {
+        if (open) {
+            close()
+        } else {
+            pendingAction = null
+            open = true
+        }
+    }
+
     GlasmioMenu(
         expanded = open,
         onExpandedChange = {
@@ -375,6 +387,7 @@ fun GlasmioCascadingMenu(
         backdrop = backdrop,
         exportChildBackdrop = false,
         externalAnchorBounds = anchorBounds,
+        onAnchorTap = anchorTap.takeIf { reopenFromAnchor },
         keepAnchorVisible = true,
         fullScreen = true,
         centerHorizontally = centerHorizontally,

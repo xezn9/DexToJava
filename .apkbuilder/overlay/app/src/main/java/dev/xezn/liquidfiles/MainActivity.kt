@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -179,11 +178,6 @@ private fun App(resumes: Int) {
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
           Box(Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
-            // قائمة زر +: مكانه، وعداد الضغطات، وهل الطبقة ترسمه
-            var plusAnchor by remember { mutableStateOf<DualAnchor?>(null) }
-            var plusRequest by remember { mutableIntStateOf(0) }
-            var plusActive by remember { mutableStateOf(false) }
-            var plusColor by remember { mutableStateOf(Color.White) }
             LiquidSearchBar(
                 split = true,
                 items = tabs,
@@ -194,17 +188,7 @@ private fun App(resumes: Int) {
                 modifier = Modifier.fillMaxSize(),
                 onMerged = {},
                 plus = inBrowser,
-                onPlus = { color ->
-                    plusColor = color
-                    plusRequest++
-                },
-                onPlusPlaced = { left, top, width, height ->
-                    val old = plusAnchor
-                    if (old == null || old.left != left || old.top != top || old.width != width || old.height != height) {
-                        plusAnchor = DualAnchor(left, top, width, height)
-                    }
-                },
-                plusHidden = plusActive,
+                onCreate = { isDir -> path?.let { creating = CreateRequest(it, isDir) } },
                 onPaste = { FileClipboard.paste(context, path.takeIf { inBrowser }) },
             ) {
                 GlasmioNavigationBar(
@@ -237,24 +221,6 @@ private fun App(resumes: Int) {
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
             MenuMorph(anchor, openRequest) { menuActive = it }
-            // نفس حركة قائمة النقاط الثلاث، بس تنفتح لفوق من زر +
-            plusAnchor?.let { plus ->
-                MenuMorph(
-                    plus, plusRequest,
-                    menuHeight = CREATE_MENU_HEIGHT,
-                    openUp = true,
-                    alignRight = true,
-                    pillIcons = { l, cy, w, k, a ->
-                        drawPlus(Offset(l + w / 2f, cy), k, plusColor.copy(alpha = a.coerceIn(0f, 1f)))
-                    },
-                    items = { close ->
-                        CreateMenu { isDir ->
-                            close()
-                            path?.let { creating = CreateRequest(it, isDir) }
-                        }
-                    },
-                ) { plusActive = it }
-            }
             CreateDialog(creating) { creating = null }
           }
         }
