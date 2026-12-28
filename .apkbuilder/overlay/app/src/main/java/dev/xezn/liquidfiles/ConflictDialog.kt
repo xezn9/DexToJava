@@ -35,7 +35,7 @@ fun ConflictDialog() {
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("استبدال الملف القديم", Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
-            GlasmioSwitch(replace, { replace = it })
+            GlasmioSwitch(replace, { replace = it }, lensColor = Color(0xFF1F1F1F))
         }
     }
 }

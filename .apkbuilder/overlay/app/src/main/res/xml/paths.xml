@@ -1,0 +1,7 @@
+<paths>
+    <external-path name="storage" path="." />
+    <cache-path name="shizuku" path="shizuku/" />
+    <cache-path name="archive" path="archive/" />
+    <cache-path name="share" path="share/" />
+    <cache-path name="incoming" path="incoming/" />
+</paths>

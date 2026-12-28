@@ -7,6 +7,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
+import com.github.junrar.Archive as Rar
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import net.lingala.zip4j.model.FileHeader
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.CompressionMethod
@@ -26,7 +32,8 @@ class NeedPassword(val archive: String, val wrong: Boolean) : Exception("الأ�
  * تعديلات APK تنكتب بنسخة مؤقتة، والأصلي ما يتغير إلا بعد تأكيد الحفظ (commit).
  */
 object Archive {
-    private val types = setOf("zip", "apk", "7z", "jar", "aar", "apks", "xapk", "apkm", "dex", "arsc")
+    private val types = setOf("zip", "apk", "7z", "jar", "aar", "apks", "xapk", "apkm", "dex", "arsc",
+        "tar", "tgz", "tbz2", "txz", "gz", "bz2", "xz", "rar")
 
     /** كلمات السر بالذاكرة بس، حسب مسار الأرشيف */
     val passwords = ConcurrentHashMap<String, CharArray>()
@@ -50,10 +57,38 @@ object Archive {
     /** الحذف وإعادة التسمية بس بالأرشيفات العادية */
     fun canRemove(path: String): Boolean {
         val archive = path.split('/').lastOrNull(::isMark)?.dropLast(1) ?: return false
-        return archive.substringAfterLast('.').lowercase() !in setOf("dex", "arsc")
+        return kind(File(archive)) in setOf("zip", "7z")
     }
 
-    private fun kind(file: File) = file.extension.lowercase().let { if (it in setOf("7z", "dex", "arsc")) it else "zip" }
+    private fun kind(file: File): String {
+        val name = file.name.lowercase()
+        val ext = name.substringAfterLast('.')
+        return when {
+            ext in setOf("7z", "dex", "arsc", "rar", "tar", "tgz", "tbz2", "txz") -> if (ext.startsWith("t") ) "tar" else ext
+            ext in setOf("gz", "bz2", "xz") -> if (name.endsWith(".tar.$ext")) "tar" else "single"
+            else -> "zip"
+        }
+    }
+
+    private fun unpacked(file: File): InputStream {
+        val raw = file.inputStream().buffered()
+        return when (file.extension.lowercase()) {
+            "gz", "tgz" -> GzipCompressorInputStream(raw, true)
+            "bz2", "tbz2" -> BZip2CompressorInputStream(raw, true)
+            "xz", "txz" -> XZCompressorInputStream(raw, true)
+            else -> raw
+        }
+    }
+
+    /** يمر على محتويات tar مرة وحدة */
+    private fun eachTar(file: File, block: (TarArchiveEntry, InputStream) -> Unit) {
+        TarArchiveInputStream(unpacked(file), "UTF-8").use { tar ->
+            while (true) {
+                val entry = tar.nextEntry ?: break
+                if (entry.isFile || entry.isDirectory) block(entry, tar)
+            }
+        }
+    }
 
     /** كل طبقات المسار من الأرشيف الخارجي للداخلي */
     private fun resolve(context: Context, path: String): List<Layer> {
@@ -210,6 +245,18 @@ object Archive {
     private fun entries(file: File, key: String): List<Raw> = when (kind(file)) {
         "dex" -> Dex.classes(file).map { Raw(it, false, 0, file.lastModified()) }
         "arsc" -> Arsc.types(file.readBytes()).map { Raw("$it.txt", false, 0, file.lastModified()) }
+        "tar" -> buildList {
+            eachTar(file) { entry, _ ->
+                clean(entry.name)?.let { add(Raw(it, entry.isDirectory, entry.size, entry.lastModifiedDate.time)) }
+            }
+        }
+        "single" -> listOf(Raw(file.nameWithoutExtension, false, 0, file.lastModified()))
+        "rar" -> Rar(file).use { rar ->
+            rar.fileHeaders.mapNotNull {
+                val path = clean(it.fileName) ?: return@mapNotNull null
+                Raw(path, it.isDirectory, it.fullUnpackSize, it.mTime?.time ?: file.lastModified())
+            }
+        }
         "7z" -> guard(key, passwords.containsKey(key)) {
             sevenZ(file, key).use { seven ->
                 seven.entries.mapNotNull {
@@ -287,6 +334,21 @@ object Archive {
         when (kind(archive)) {
             "dex" -> Dex.disassemble(archive, inner, temp)
             "arsc" -> temp.writeText(Arsc.export(archive.readBytes(), inner.removeSuffix(".txt")))
+            "tar" -> {
+                var found = false
+                eachTar(archive) { entry, input ->
+                    if (!found && entry.isFile && clean(entry.name) == inner) {
+                        temp.outputStream().use { input.copyTo(it) }
+                        found = true
+                    }
+                }
+                check(found) { "الملف غير موجود" }
+            }
+            "single" -> write(unpacked(archive))
+            "rar" -> Rar(archive).use { rar ->
+                val header = rar.fileHeaders.first { !it.isDirectory && clean(it.fileName) == inner }
+                temp.outputStream().use { rar.extractFile(header, it) }
+            }
             "7z" -> guard(key, passwords.containsKey(key)) {
                 sevenZ(archive, key).use { seven ->
                     val entry = seven.entries.first { !it.isDirectory && clean(it.name) == inner }
@@ -381,6 +443,13 @@ object Archive {
                     }
                 }
             }
+            "tar" -> eachTar(layer.file) { entry, input ->
+                val name = clean(entry.name)
+                if (name != null && wanted(name)) {
+                    if (entry.isDirectory) target(name).mkdirs()
+                    else target(name).outputStream().use { input.copyTo(it) }
+                }
+            }
             else -> for (entry in entries(layer.file, layer.key)) {
                 if (!entry.isDir && wanted(entry.path)) {
                     extractEntry(context, layer.file, layer.key, entry.path).copyTo(target(entry.path), overwrite = true)
@@ -443,6 +512,7 @@ object Archive {
 
     private fun replaceEntry(work: File, key: String, inner: String, content: File) {
         when (kind(work)) {
+            "tar", "single", "rar" -> throw IOException("هذا الأرشيف للقراءة فقط")
             "dex" -> Dex.replace(work, inner, content)
             "arsc" -> work.writeBytes(Arsc.import(work.readBytes(), inner.removeSuffix(".txt"), content.readText()))
             "7z" -> rewrite7z(work, key, inner, inner, content)

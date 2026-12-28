@@ -55,6 +55,22 @@ object Share {
         }.onFailure { GlassToast.show("تعذّرت المشاركة") }
     }
 
+    fun files(context: Context, files: List<File>) {
+        if (files.size == 1) return file(context, files.first())
+        runCatching {
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) })
+            val clip = ClipData.newRawUri("files", uris.first())
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE)
+                .setType("*/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .apply { clipData = clip }
+            val size = Formatter.formatShortFileSize(context, files.sumOf { it.length() })
+            current = ShareData(intent, "الملفات: ${files.size}", size, "doc.on.doc")
+        }.onFailure { GlassToast.show("تعذّرت المشاركة") }
+    }
+
     fun text(text: String) {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         current = ShareData(intent, "مشاركة النص", text.trim().take(120), "doc.on.doc")

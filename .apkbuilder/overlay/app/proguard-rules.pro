@@ -28,3 +28,6 @@
 # حتى يبين بملف الكراش اسم الكلاس والدالة ورقم السطر الحقيقي
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable
+
+-keep class com.github.junrar.** { *; }
+-dontwarn org.slf4j.**

@@ -54,6 +54,8 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionLabels
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // مدة حركة الانتقال بالملي ثانية: كبّرها حتى تصير أبطأ
 private const val SLIDE_MS = 350
@@ -74,6 +76,10 @@ class MainActivity : ComponentActivity() {
         // ننظف النسخ المؤقتة من الأرشيفات
         if (savedInstanceState == null) File(cacheDir, "archive").deleteRecursively()
         ShizukuAccess.start()
+        if (savedInstanceState == null) {
+            File(cacheDir, "incoming").deleteRecursively()
+            Incoming.take(intent)
+        }
         SortOrder.load(this)
         io.github.neoruaa.glasmio.ui.GlasmioShareText.handler = Share::text
         setContent {
@@ -90,6 +96,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        Incoming.take(intent)
     }
 
     override fun onDestroy() {
@@ -139,7 +150,25 @@ private fun App(resumes: Int) {
     fun leave() {
         val current = path ?: return
         pages.removeState(current)
-        path = if (current == storageRoot.path) null else File(current).parent
+        // الملف المستلم المنسوخ بالكاش ما نصعد بمجلداته
+        val temporary = File(current).parent == File(context.cacheDir, "incoming").path
+        path = if (current == storageRoot.path || temporary) null else File(current).parent
+    }
+
+    val incoming = Incoming.uri
+    LaunchedEffect(incoming) {
+        val uri = incoming ?: return@LaunchedEffect
+        val opened = withContext(Dispatchers.IO) { runCatching { Incoming.resolve(context, uri) }.getOrNull() }
+        Incoming.uri = null
+        if (opened == null) return@LaunchedEffect GlassToast.show("تعذّر فتح الملف")
+        searching = false
+        selected = 1
+        viewing = null
+        when {
+            Archive.isArchive(opened.name) -> path = opened.path + "!"
+            canView(opened) -> { viewingReadOnly = true; viewing = opened.path }
+            else -> { Reveal.path = opened.path; path = opened.parent }
+        }
     }
 
     // التحديد يخص المجلد الحالي بس

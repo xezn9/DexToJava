@@ -51,6 +51,8 @@ dependencies {
     implementation("org.tukaani:xz:1.10")
     // zip بكلمة سر وتعديل محتواه
     implementation("net.lingala.zip4j:zip4j:2.11.5")
+    // فتح rar
+    implementation("com.github.junrar:junrar:7.5.5")
     // محرر dex
     implementation("com.android.tools.smali:smali:3.0.9")
     implementation("com.android.tools.smali:smali-baksmali:3.0.9")

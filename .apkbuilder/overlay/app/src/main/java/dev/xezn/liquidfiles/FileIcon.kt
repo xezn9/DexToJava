@@ -47,7 +47,9 @@ private fun typeOf(ext: String): FileType = when (ext) {
     "so", "a", "aar", "lib" -> FileType("LIB", 0xFF8D6E63)
     "jar" -> FileType("JAR", 0xFFB5651D)
     "zip" -> FileType("ZIP", 0xFFF9A825)
-    "7z" -> FileType("7Z", 0xFF455A64)
+    "rar" -> FileType("RAR", 0xFF7B1FA2)
+    "tar", "tgz", "tbz2", "txz" -> FileType("TAR", 0xFF6D4C41)
+    "gz", "bz2", "xz" -> FileType(ext.uppercase(), 0xFF00695C)
     // باقي الملفات النصية
     "java" -> FileType("JAVA", 0xFFE76F00)
     "kt", "kts" -> FileType("KT", 0xFF7F52FF)
@@ -133,6 +135,8 @@ fun FileIcon(file: File) {
         Image(painterResource(picture), null, Modifier.size(46.dp))
         return
     }
+    if (ext == "zip") return ZipIcon()
+    if (ext == "7z") return SevenZIcon()
     val type = typeOf(ext)
     Box(Modifier.size(36.dp, 44.dp)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -174,5 +178,33 @@ fun FileIcon(file: File) {
                 Text(type.label, color = Color.White, fontSize = textSize, lineHeight = textSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
+    }
+}
+
+/** zip: مجلد أصفر بسحّاب */
+@Composable
+private fun ZipIcon() = Canvas(Modifier.size(44.dp, 38.dp)) {
+    val w = size.width
+    val h = size.height
+    val r = CornerRadius(w * 0.1f)
+    drawRoundRect(Color(0xFFE09B12), Offset.Zero, Size(w * 0.5f, h * 0.35f), r)
+    drawRoundRect(Color(0xFFFFC233), Offset(0f, h * 0.14f), Size(w, h * 0.86f), r)
+    val tooth = Size(w * 0.09f, h * 0.07f)
+    for (i in 0..5) drawRect(Color(0xFF5D4300), Offset(w * if (i % 2 == 0) 0.56f else 0.65f, h * (0.14f + i * 0.085f)), tooth)
+    drawRoundRect(Color(0xFF5D4300), Offset(w * 0.57f, h * 0.66f), Size(w * 0.16f, h * 0.22f), CornerRadius(w * 0.04f))
+}
+
+/** 7z: صندوق بنفسجي مكتوب عليه */
+@Composable
+private fun SevenZIcon() {
+    val textSize = with(LocalDensity.current) { 14.dp.toSp() }
+    Box(Modifier.size(42.dp), Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawRoundRect(Color(0xFF7E3FB2), Offset(0f, h * 0.04f), Size(w, h * 0.24f), CornerRadius(w * 0.08f))
+            drawRoundRect(Color(0xFFAF52DE), Offset(w * 0.06f, h * 0.32f), Size(w * 0.88f, h * 0.64f), CornerRadius(w * 0.1f))
+        }
+        Text("7z", Modifier.offset(y = 6.dp), color = Color.White, fontSize = textSize, lineHeight = textSize, fontWeight = FontWeight.Black)
     }
 }

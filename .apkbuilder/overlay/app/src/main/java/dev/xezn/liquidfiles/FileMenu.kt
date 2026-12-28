@@ -2,6 +2,20 @@ package dev.xezn.liquidfiles
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,35 +93,142 @@ private fun compress(files: List<File>, ext: String) {
     val items = files.asSequence().flatMap { file -> file.walkTopDown().onFail { _, e -> throw e } }
     fun entryName(item: File) = item.absoluteFile.relativeTo(parent).invariantSeparatorsPath
     try {
-        if (ext == "zip") {
-            ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                for (item in items) {
-                    zip.putNextEntry(ZipEntry(entryName(item) + if (item.isDirectory) "/" else ""))
-                    if (item.isFile) item.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
-            }
-        } else {
-            SevenZOutputFile(out).use { seven ->
-                val buffer = ByteArray(64 * 1024)
-                for (item in items) {
-                    seven.putArchiveEntry(seven.createArchiveEntry(item, entryName(item)))
-                    if (item.isFile) item.inputStream().use { input ->
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            seven.write(buffer, 0, n)
-                        }
-                    }
-                    seven.closeArchiveEntry()
-                }
-            }
-        }
+        writeArchive(out, ext, items.map { it to entryName(it) })
     } catch (e: Throwable) {
         out.delete()
         throw e
     }
 }
+
+private val formats = listOf("zip", "7z", "tar", "tar.bz2", "tar.gz", "tar.xz")
+
+private fun writeArchive(out: File, ext: String, items: Sequence<Pair<File, String>>) {
+    if (ext == "zip") {
+        ZipOutputStream(out.outputStream().buffered()).use { zip ->
+            for ((item, name) in items) {
+                zip.putNextEntry(ZipEntry(if (item.isDirectory) "$name/" else name))
+                if (item.isFile) item.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    } else if (ext == "7z") {
+        SevenZOutputFile(out).use { seven ->
+            val buffer = ByteArray(64 * 1024)
+            for ((item, name) in items) {
+                seven.putArchiveEntry(seven.createArchiveEntry(item, name))
+                if (item.isFile) item.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        seven.write(buffer, 0, n)
+                    }
+                }
+                seven.closeArchiveEntry()
+            }
+        }
+    } else {
+        val raw = out.outputStream().buffered()
+        val packed: java.io.OutputStream = when (ext) {
+            "tar.gz" -> GzipCompressorOutputStream(raw)
+            "tar.bz2" -> BZip2CompressorOutputStream(raw)
+            "tar.xz" -> XZCompressorOutputStream(raw)
+            else -> raw
+        }
+        TarArchiveOutputStream(packed, "UTF-8").use { tar ->
+            tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+            tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+            for ((item, name) in items) {
+                tar.putArchiveEntry(tar.createArchiveEntry(item, name))
+                if (item.isFile) item.inputStream().use { it.copyTo(tar) }
+                tar.closeArchiveEntry()
+            }
+        }
+    }
+}
+
+/** زر ضغط واحد: الصف يطلب التأكيد، والزر الصغير يفتح قائمة الصيغ بنفس حركة زر + */
+@Composable
+private fun CompressRow(enabled: Boolean, onCompress: (String) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("compress", Context.MODE_PRIVATE) }
+    var format by remember { mutableStateOf(prefs.getString("format", "zip") ?: "zip") }
+    var open by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val anchor = rememberGlasmioMenuAnchorState()
+    Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled) { confirm = true }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFFF9F0A)), Alignment.Center) {
+                Icon(Icons.Rounded.FolderZip, null, Modifier.size(21.dp), Color.White)
+            }
+            Text("ضغط", Modifier.weight(1f).padding(horizontal = 14.dp), color = Color.White, fontSize = 17.sp)
+            Row(
+                Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }.glasmioMenuAnchor(anchor)
+                    .clip(RoundedCornerShape(50)).background(Color(0xFF2C2C2E))
+                    .clickable(enabled = enabled) { open = true }
+                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(format, color = Color.White, fontSize = 15.sp)
+                Icon(Icons.Rounded.UnfoldMore, "صيغة الضغط", Modifier.size(20.dp), Color.White)
+            }
+        }
+    }
+    if (open) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            GlasmioCascadingMenu(
+                anchorBounds = bounds,
+                items = formats.map { choice ->
+                    GlasmioCascadingMenuItem(
+                        choice,
+                        onClick = { format = choice; prefs.edit().putString("format", choice).apply() },
+                        checked = choice == format,
+                    )
+                },
+                title = "صيغة الضغط",
+                expandedDescription = "مفتوحة",
+                collapsedDescription = "مغلقة",
+                onDismiss = { open = false },
+                backdrop = rememberCanvasBackdrop { drawRect(Color(0xFF1C1C1E)) },
+                menuAnchorState = anchor,
+                useAccentIcons = false,
+                expandFromAnchor = Alignment.Start,
+                itemHeight = 40.dp,
+                runImmediately = true,
+                reopenFromAnchor = true,
+            )
+        }
+    }
+    GlasmioAlertDialog(
+        visible = confirm,
+        onDismissRequest = { confirm = false },
+        title = "تأكيد الضغط",
+        message = "ينضغط بصيغة \u2066$format\u2069 بنفس المكان.",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("إلغاء", { confirm = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("ضغط", { confirm = false; onCompress(format) }),
+        ),
+    )
+}
+
+/** يجهز نسخ تنقرا للمشاركة: المجلد تنشارك ملفاته، ومن الأرشيف أو Android/data ننسخ للكاش */
+private fun shareable(context: Context, targets: List<ClipItem>, restricted: Boolean): List<File> =
+    targets.flatMapIndexed { i, target ->
+        val file = target.file
+        when {
+            Archive.isInside(file.path) -> if (target.isDir) emptyList() else listOf(Archive.extract(context, file.path))
+            restricted -> if (target.isDir) emptyList() else {
+                val dir = File(context.cacheDir, "share/$i").apply { deleteRecursively(); mkdirs() }
+                listOf(File(dir, file.name).also { ShizukuAccess.copy(file, it) })
+            }
+            target.isDir -> file.walkTopDown().filter { it.isFile }.take(501).toList()
+            else -> listOf(file)
+        }
+    }
 
 private fun isSystemFolder(file: File) =
     file.path.removePrefix(storageRoot.path) in listOf("/Android", "/Android/data", "/Android/obb")
@@ -176,6 +297,25 @@ fun SelectionMenu(
         }
     }
 
+    fun share() {
+        busy = true
+        scope.launch {
+            runCatching { withPassword { withContext(Dispatchers.IO) { shareable(context, targets, restricted) } } }
+                .onSuccess { files ->
+                    busy = false
+                    when {
+                        files.isEmpty() -> toast(context, "ماكو ملفات للمشاركة")
+                        files.size > 500 -> toast(context, "الملفات هواية، اضغطها أول")
+                        else -> dismissThen {
+                            Selection.clear()
+                            Share.files(context, files)
+                        }
+                    }
+                }
+                .onFailure { busy = false; toast(context, "تعذّرت المشاركة") }
+        }
+    }
+
     fun clip(move: Boolean) = dismissThen {
         FileClipboard.set(targets, move)
         Selection.clear()
@@ -185,10 +325,7 @@ fun SelectionMenu(
         Action("نسخ", null, 0xFF0A84FF, "doc.on.doc") { clip(false) },
         Action("قص", null, 0xFFFF9F0A, "scissors") { clip(true) }.takeIf { removable && !system },
     )
-    val pack = if (!removable || inside) emptyList() else listOf(
-        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") },
-        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") },
-    )
+    val send = listOf(Action("مشاركة", Icons.Rounded.IosShare, 0xFF5E6CF5) { share() })
     val danger = if (!removable || system) emptyList() else listOf(
         Action("حذف", Icons.Rounded.Delete, 0xFFFF375F) { deleting = true },
     )
@@ -202,7 +339,9 @@ fun SelectionMenu(
                 Text(title, Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
             }
-            listOf(copy, pack, danger).filter { it.isNotEmpty() }.forEach { group ->
+            listOf(copy, send, danger).filter { it.isNotEmpty() }.forEachIndexed { index, group ->
+                // صف الضغط يجي بعد المشاركة
+                if (index == 2 && removable && !inside) CompressRow(!busy, ::archive)
                 Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
                     group.forEachIndexed { i, action ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = Color(0xFF333336))
@@ -210,6 +349,7 @@ fun SelectionMenu(
                     }
                 }
             }
+            if (removable && !inside && danger.isEmpty()) CompressRow(!busy, ::archive)
         }
     }
 
@@ -318,8 +458,6 @@ fun FileMenu(
     val inside = Archive.isInside(file.path)
     val removable = !restricted && (!inside || Archive.canRemove(file.path))
     val edit = if (!removable) emptyList() else listOfNotNull(
-        Action("ضغط إلى zip", Icons.Rounded.FolderZip, 0xFFFF9F0A) { archive("zip") }.takeIf { !inside },
-        Action("ضغط إلى 7z", Icons.Rounded.Archive, 0xFFAF52DE) { archive("7z") }.takeIf { !inside },
         Action("إعادة تسمية", Icons.Rounded.Edit, 0xFF32ADE6) {
             name = TextFieldValue(file.name, TextRange(file.name.length))
             renaming = true
@@ -351,6 +489,7 @@ fun FileMenu(
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
             }
             listOf(main, clip, edit, danger).filter { it.isNotEmpty() }.forEach { group ->
+                if (group === edit && !inside) CompressRow(!busy, ::archive)
                 Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
                     group.forEachIndexed { i, action ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = Color(0xFF333336))
