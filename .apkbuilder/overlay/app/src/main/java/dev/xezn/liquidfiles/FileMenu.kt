@@ -156,63 +156,66 @@ private fun CompressRow(enabled: Boolean, onCompress: (String) -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val anchor = rememberGlasmioMenuAnchorState()
-    Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
-        Row(
-            Modifier.fillMaxWidth().clickable(enabled = enabled) { confirm = true }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFFF9F0A)), Alignment.Center) {
-                Icon(Icons.Rounded.FolderZip, null, Modifier.size(21.dp), Color.White)
-            }
-            Text("ضغط", Modifier.weight(1f).padding(horizontal = 14.dp), color = Color.White, fontSize = 17.sp)
+    // عنصر واحد بعمود القائمة: الـ Popup والنافذة ما ياخذن مسافة spacedBy إضافية
+    Box {
+        Column(Modifier.clip(RoundedCornerShape(32.dp)).background(Color(0xFF1C1C1E))) {
             Row(
-                Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }.glasmioMenuAnchor(anchor)
-                    .clip(RoundedCornerShape(50)).background(Color(0xFF2C2C2E))
-                    .clickable(enabled = enabled) { open = true }
-                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().clickable(enabled = enabled) { confirm = true }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(format, color = Color.White, fontSize = 15.sp)
-                Icon(Icons.Rounded.UnfoldMore, "صيغة الضغط", Modifier.size(20.dp), Color.White)
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFFF9F0A)), Alignment.Center) {
+                    Icon(Icons.Rounded.FolderZip, null, Modifier.size(21.dp), Color.White)
+                }
+                Text("ضغط", Modifier.weight(1f).padding(horizontal = 14.dp), color = Color.White, fontSize = 17.sp)
+                Row(
+                    Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }.glasmioMenuAnchor(anchor)
+                        .clip(RoundedCornerShape(50)).background(Color(0xFF2C2C2E))
+                        .clickable(enabled = enabled) { open = true }
+                        .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(format, color = Color.White, fontSize = 15.sp)
+                    Icon(Icons.Rounded.UnfoldMore, "صيغة الضغط", Modifier.size(20.dp), Color.White)
+                }
             }
         }
-    }
-    if (open) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            GlasmioCascadingMenu(
-                anchorBounds = bounds,
-                items = formats.map { choice ->
-                    GlasmioCascadingMenuItem(
-                        choice,
-                        onClick = { format = choice; prefs.edit().putString("format", choice).apply() },
-                        checked = choice == format,
-                    )
-                },
-                title = "صيغة الضغط",
-                expandedDescription = "مفتوحة",
-                collapsedDescription = "مغلقة",
-                onDismiss = { open = false },
-                backdrop = rememberCanvasBackdrop { drawRect(Color(0xFF1C1C1E)) },
-                menuAnchorState = anchor,
-                useAccentIcons = false,
-                expandFromAnchor = Alignment.Start,
-                itemHeight = 40.dp,
-                runImmediately = true,
-                reopenFromAnchor = true,
-            )
+        if (open) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                GlasmioCascadingMenu(
+                    anchorBounds = bounds,
+                    items = formats.map { choice ->
+                        GlasmioCascadingMenuItem(
+                            choice,
+                            onClick = { format = choice; prefs.edit().putString("format", choice).apply() },
+                            checked = choice == format,
+                        )
+                    },
+                    title = "صيغة الضغط",
+                    expandedDescription = "مفتوحة",
+                    collapsedDescription = "مغلقة",
+                    onDismiss = { open = false },
+                    backdrop = rememberCanvasBackdrop { drawRect(Color(0xFF1C1C1E)) },
+                    menuAnchorState = anchor,
+                    useAccentIcons = false,
+                    expandFromAnchor = Alignment.Start,
+                    itemHeight = 40.dp,
+                    runImmediately = true,
+                    reopenFromAnchor = true,
+                )
+            }
         }
+        GlasmioAlertDialog(
+            visible = confirm,
+            onDismissRequest = { confirm = false },
+            title = "تأكيد الضغط",
+            message = "ينضغط بصيغة \u2066$format\u2069 بنفس المكان.",
+            buttons = listOf(
+                GlasmioAlertButtonSpec("إلغاء", { confirm = false }, GlasmioAlertButtonRole.Cancel),
+                GlasmioAlertButtonSpec("ضغط", { confirm = false; onCompress(format) }),
+            ),
+        )
     }
-    GlasmioAlertDialog(
-        visible = confirm,
-        onDismissRequest = { confirm = false },
-        title = "تأكيد الضغط",
-        message = "ينضغط بصيغة \u2066$format\u2069 بنفس المكان.",
-        buttons = listOf(
-            GlasmioAlertButtonSpec("إلغاء", { confirm = false }, GlasmioAlertButtonRole.Cancel),
-            GlasmioAlertButtonSpec("ضغط", { confirm = false; onCompress(format) }),
-        ),
-    )
 }
 
 /** يجهز نسخ تنقرا للمشاركة: المجلد تنشارك ملفاته، ومن الأرشيف أو Android/data ننسخ للكاش */
