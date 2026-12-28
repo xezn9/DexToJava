@@ -442,7 +442,8 @@ fun GlasmioCascadingMenu(
                 val bottomLimit = with(density) { (safeViewport.bottom - popupOriginInHost.y).toDp() } - verticalMargin
                 val sourceHeight = with(density) { source.height.toDp() }
                 val childRows = selected.children
-                val childColumns = menuItemColumns(childRows, selected)
+                // عمود الصح يبقى محجوز مثل القائمة الأم، حتى ما ينزاح محتوى الزر من ينتقل بينهم
+                val childColumns = menuItemColumns(childRows, selected).let { it.copy(checks = it.checks || columns.checks) }
                 val separatorInset = if (childColumns.checks) MenuItemHorizontalInset else 12.dp
                 val childHeight by remember(density, childRows, selectedRowHeight, itemHeight, separatorHeight) {
                     derivedStateOf {
