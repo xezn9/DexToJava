@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
             Incoming.take(intent)
         }
         SortOrder.load(this)
+        ViewPrefs.load(this)
         io.github.neoruaa.glasmio.ui.GlasmioShareText.handler = Share::text
         setContent {
             GlasmioTheme(isDark = true) {
@@ -142,6 +143,8 @@ private fun App(resumes: Int) {
     // يحفظ مكان التمرير لكل واجهة حتى ترجع لها مثل ما تركتها
     val pages = rememberSaveableStateHolder()
     var covered by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var extracting by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     // الـ APK اللي نريد نطلع منه وبيه تعديلات ما انحفظت
@@ -327,7 +330,52 @@ private fun App(resumes: Int) {
                 val width = if (inBrowser) DUAL_WIDTH else DUAL_HEIGHT
                 DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
             }
-            MenuMorph(anchor, openRequest) { menuActive = it }
+            var shortcutsPending by remember { mutableStateOf(false) }
+            var shortcutsOpen by remember { mutableStateOf(false) }
+            MenuMorph(anchor, openRequest, menuHeight = 285.dp, items = { close ->
+                MainMenuItems(close, onShortcuts = { shortcutsPending = true }, onExtract = { extracting = true })
+            }) { menuActive = it }
+            // ننتظر القائمة تنسد ويرجع الزر، وبعدين تنفتح قائمة الاختصارات بحركة زر +
+            LaunchedEffect(shortcutsPending, menuActive) {
+                if (shortcutsPending && !menuActive) {
+                    shortcutsPending = false
+                    shortcutsOpen = true
+                }
+            }
+            if (shortcutsOpen) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlasmioCascadingMenu(
+                        anchorBounds = sortBounds,
+                        items = ViewPrefs.shortcuts.map { target ->
+                            GlasmioCascadingMenuItem(
+                                if (target == storageRoot.path) "هاتفي" else File(target).name, "folder",
+                                onClick = {
+                                    if (File(target).isDirectory) {
+                                        searching = false
+                                        selected = 1
+                                        path = target
+                                    } else {
+                                        ViewPrefs.toggleShortcut(context, target)
+                                        GlassToast.show("المجلد لم يعد موجوداً")
+                                    }
+                                },
+                                checked = null,
+                            )
+                        } + GlasmioCascadingMenuItem("إضافة اختصار", "plus", onClick = { picking = true }, checked = null),
+                        title = "اختصار المسار",
+                        expandedDescription = "مفتوحة",
+                        collapsedDescription = "مغلقة",
+                        onDismiss = { shortcutsOpen = false },
+                        backdrop = backdrop,
+                        menuAnchorState = sortAnchor,
+                        useAccentIcons = false,
+                        expandFromAnchor = Alignment.Start,
+                        itemHeight = 40.dp,
+                        runImmediately = true,
+                        reopenFromAnchor = true,
+                    )
+                }
+            }
             if (sortOpen) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     GlasmioCascadingMenu(
@@ -391,6 +439,15 @@ private fun App(resumes: Int) {
             } else {
                 Box(Modifier.fillMaxSize())
             }
+        }
+        if (picking) ShortcutPicker { picking = false }
+        if (extracting) ApkExtractor(onClose = { extracting = false }) { file ->
+            extracting = false
+            searching = false
+            viewing = null
+            selected = 1
+            Reveal.path = file.path
+            path = file.parent
         }
         ApkSaveDialog(
             leaving,

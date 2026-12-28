@@ -129,11 +129,11 @@ private fun load(context: Context, path: String): List<Entry> {
             !isDir -> null
             isRestricted(it.path) -> counts[it.name]
             // الملفات المخفية ما تنعد لأنها ما تنعرض
-            else -> it.list()?.count { child -> !child.startsWith(".") }
+            else -> it.list()?.count { child -> ViewPrefs.hidden || !child.startsWith(".") }
         }
         Entry(it, isDir, it.length(), it.lastModified(), count)
     }
-    return all.filterNot { it.file.name.startsWith(".") }
+    return all.filter { ViewPrefs.hidden || !it.file.name.startsWith(".") }
 }
 
 /** كل كم نفحص المجلد المفتوح */
@@ -142,10 +142,10 @@ private const val WATCH_MS = 1000L
 /** بصمة خفيفة للمجلد: الأسماء والأحجام والأوقات، تتغير إذا انضاف أو انمسح أو كبر ملف */
 private fun snapshot(path: String): Int? = runCatching {
     if (isRestricted(path)) {
-        ShizukuAccess.list(path).filterNot { it.name.startsWith(".") }
+        ShizukuAccess.list(path).filter { ViewPrefs.hidden || !it.name.startsWith(".") }
             .map { "${it.name}/${it.size}/${it.modified}" }.toSet().hashCode()
     } else {
-        File(path).listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+        File(path).listFiles().orEmpty().filter { ViewPrefs.hidden || !it.name.startsWith(".") }
             .map { "${it.name}/${it.length()}/${it.lastModified()}" }.toSet().hashCode()
     }
 }.getOrNull()
@@ -217,7 +217,7 @@ fun BrowserScreen(
     var changes by remember(path) { mutableIntStateOf(0) }
     var selectionMenu by remember(path) { mutableStateOf<List<ClipItem>?>(null) }
     val entries by key(path) {
-        produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue, FileClipboard.revision) {
+        produceState(cache[path], resumes, allowed, ready, changes, Archive.revision.intValue, FileClipboard.revision, ViewPrefs.hidden) {
             if (allowed && (!restricted || ready)) {
                 runCatching { withPassword { withContext(Dispatchers.IO) { load(context, path) } } }
                     .onSuccess {
@@ -233,7 +233,7 @@ fun BrowserScreen(
         }
     }
     // تحديث فوري: نراقب المجلد طول ما التطبيق ظاهر، ونعيد تحميله بس إذا تغير شي
-    LaunchedEffect(path, allowed, ready) {
+    LaunchedEffect(path, allowed, ready, ViewPrefs.hidden) {
         if (!allowed || (restricted && !ready) || Archive.isInside(path)) return@LaunchedEffect
         val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
         var last: Int? = null
@@ -340,7 +340,7 @@ fun BrowserScreen(
                 LaunchedEffect(reveal, list) {
                     val index = list.indexOfFirst { it.file.path == reveal }
                     if (index >= 0) {
-                        listState.scrollToItem(index)
+                        listState.scrollToItem(index / if (ViewPrefs.grid) 3 else 1)
                         kotlinx.coroutines.delay(2000)
                         Reveal.path = null
                     }
@@ -353,7 +353,9 @@ fun BrowserScreen(
                         bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                     ),
                 ) {
-                    items(list, key = { it.file.path }) { entry ->
+                    val columns = if (ViewPrefs.grid) 3 else 1
+                    items(list.chunked(columns), key = { it.first().file.path }) { line -> Row {
+                        line.forEach { entry -> Column(Modifier.weight(1f)) {
                         val itemPath = entry.file.path
                         val checked = itemPath in Selection.paths
                         fun toggle() {
@@ -380,7 +382,28 @@ fun BrowserScreen(
                                 else -> toggle()
                             }
                         }
-                        SwipeToSelect(itemPath, onSwipe = ::toggle) {
+                        if (columns > 1) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .background(if (checked || itemPath == reveal) Accent.copy(alpha = .2f) else Color.Transparent)
+                                    .combinedClickable(onClick = ::tap, onLongClick = ::hold)
+                                    .padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(Modifier.size(64.dp), Alignment.Center) {
+                                    if (entry.isDir) FolderIcon(entry.file) else FileIcon(entry.file)
+                                    if (checked) Box(
+                                        Modifier.align(Alignment.BottomStart).size(20.dp).background(Accent, CircleShape),
+                                        Alignment.Center,
+                                    ) { SfIcon("checkmark", "محدد", tint = Color.White, size = 13.dp) }
+                                }
+                                Text(
+                                    entry.file.name, color = Color.White, fontSize = 13.sp, minLines = 2, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
+                                )
+                            }
+                        } else SwipeToSelect(itemPath, onSwipe = ::toggle) {
                             Row(
                                 Modifier.fillMaxWidth()
                                     .background(
@@ -434,8 +457,10 @@ fun BrowserScreen(
                                 Text(entry.date, color = Gray, fontSize = 13.sp, maxLines = 1)
                             }
                         }
-                        HorizontalDivider(Modifier.padding(start = 86.dp, end = 20.dp), color = Color(0xFF242426))
-                    }
+                        if (columns == 1) HorizontalDivider(Modifier.padding(start = 86.dp, end = 20.dp), color = Color(0xFF242426))
+                        } }
+                        repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                    } }
                 }
             }
         }
