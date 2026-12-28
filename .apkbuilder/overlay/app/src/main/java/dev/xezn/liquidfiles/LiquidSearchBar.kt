@@ -85,6 +85,8 @@ fun LiquidSearchBar(
     onCreate: (isDir: Boolean) -> Unit = {},
     /** عدد المحدد: من 2 فما فوق يندمج زر + بالبحث ويصير زر التحديد */
     selectCount: Int = 0,
+    /** واجهة استخراج APK: زر + يندمج بالبحث ويبقى حقل بحث واحد للتطبيقات */
+    appSearch: Boolean = false,
     onSelectAll: () -> Unit = {},
     onDeselectAll: () -> Unit = {},
     /** البحث يصير داخل الحقل نفسه */
@@ -118,7 +120,10 @@ fun LiquidSearchBar(
     val button by remember { derivedStateOf { tick; plusNow && morph.idle && morph.mode == SearchMode.Search } }
     var selectOpen by remember { mutableStateOf(false) }
     // التحديد يتغير فوراً، بس الأزرار تنفصل بعد ما تنسد القائمة حتى ما تقفز الحركة
-    val choosing = plus && (selectCount >= 2 || selectOpen)
+    val choosing = plus && (appSearch || selectCount >= 2 || selectOpen)
+    val appsNow by rememberUpdatedState(appSearch)
+    // يبقى true لحد ما ينفصل زر + بعد الخروج، حتى ما يبين نص التحديد بالطريق
+    val fromApps = remember { booleanArrayOf(appSearch) }
     // نفس الشي لزر التحديد بعد ما يكتمل الاندماج
     val selectButton by remember { derivedStateOf { tick; plusNow && morph.idle && morph.mode == SearchMode.Select } }
     var fieldBounds by remember { mutableStateOf<Rect?>(null) }
@@ -151,7 +156,8 @@ fun LiquidSearchBar(
         }
     }
 
-    val pasting = FileClipboard.items.isNotEmpty()
+    // ببحث التطبيقات ماكو لصق
+    val pasting = !appSearch && FileClipboard.items.isNotEmpty()
     // دوران الزر وتحوله لـ X: وقت اللصق أو البحث
     val cross = pasting || searching
     val turn = animateFloatAsState(if (cross) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "cross")
@@ -198,6 +204,7 @@ fun LiquidSearchBar(
     fun publish() {
         if (!measured) return
         if (morph.mode == SearchMode.Select) fromSelect[0] = true else if (morph.idle) fromSelect[0] = false
+        if (appsNow) fromApps[0] = true else if (morph.mode == SearchMode.Select || morph.idle) fromApps[0] = false
         // بعد ما يستلمون الأزرار العادية ما تبقى أي قطرة نرسمها
         if (!dropHidden) frame.value = dropFrame(
             morph.blobs(originX, originY, rtl).mapIndexed { i, b ->
@@ -558,7 +565,10 @@ fun LiquidSearchBar(
                     // نص زر التحديد يظهر ويا الاندماج
                     Text(
                         "تحديد الكل / إلغاء التحديد",
-                        Modifier.align(Alignment.Center).graphicsLayer { tick; alpha = smooth((merge() - .4f) / .6f) },
+                        Modifier.align(Alignment.Center).graphicsLayer {
+                            tick
+                            alpha = if (fromApps[0]) 0f else smooth((merge() - .4f) / .6f)
+                        },
                         color = colors.accent,
                         maxLines = 1,
                         softWrap = false,
@@ -566,7 +576,7 @@ fun LiquidSearchBar(
                     Row(
                         Modifier.align(Alignment.CenterStart).graphicsLayer {
                             tick
-                            alpha = 1f - smooth(merge() / .6f)
+                            alpha = if (fromApps[0]) 1f else 1f - smooth(merge() / .6f)
                             // الحقل نفسه يهتز أخف، فنكمل الفرق هنا للمحتوى
                             scaleX = wide() / soft(wide())
                             scaleY = tall() / soft(tall())
@@ -586,9 +596,12 @@ fun LiquidSearchBar(
                             }
                             if (FileClipboard.busy) CircularProgressIndicator(Modifier.size(44.dp), colors.accent, 2.dp)
                         }
-                        if (searching) SearchInput(query, onQuery, onSubmit, field, Modifier.weight(1f).padding(end = 18.dp))
+                        if (searching) SearchInput(
+                            query, onQuery, onSubmit, field, Modifier.weight(1f).padding(end = 18.dp),
+                            placeholder = if (appSearch) "بحث عن تطبيق" else "بحث",
+                        )
                         else Text(
-                            if (pasting) "لصق" else "بحث",
+                            if (pasting) "لصق" else if (appSearch) "بحث عن تطبيق" else "بحث",
                             color = colors.accent,
                             maxLines = 1,
                             softWrap = false,
@@ -605,6 +618,7 @@ fun LiquidSearchBar(
                         field.requestFocus()
                         keyboard?.show()
                     }
+                    appSearch -> onSearch()
                     choosing -> selectOpen = true
                     pasting -> onPaste()
                     else -> {
@@ -624,9 +638,9 @@ fun LiquidSearchBar(
                     scaleY = soft(tall())
                 }
             val label = Modifier.semantics {
-                contentDescription = if (choosing) "تحديد" else if (pasting) "لصق" else "بحث"
+                contentDescription = if (appSearch) "بحث عن تطبيق" else if (choosing) "تحديد" else if (pasting) "لصق" else "بحث"
             }
-            val anchor = if (choosing || selectOpen) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
+            val anchor = if ((choosing && !appSearch) || selectOpen) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
             if (button || dropHidden) {
                 // زر عادي بنفس خصائص زر X
                 Box(place.onGloballyPositioned { fieldBounds = it.boundsInWindow() }, propagateMinConstraints = true) {

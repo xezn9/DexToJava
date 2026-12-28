@@ -1,5 +1,10 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import android.graphics.Color as AColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -128,10 +133,16 @@ private fun App(resumes: Int) {
     var searchFolder by rememberSaveable { mutableStateOf(storageRoot.path) }
     var query by rememberSaveable { mutableStateOf("") }
     var submit by remember { mutableIntStateOf(0) }
+    var extracting by remember { mutableStateOf(false) }
+    // بحث التطبيقات بواجهة الاستخراج
+    var appTyping by remember { mutableStateOf(false) }
+    var appQuery by remember { mutableStateOf("") }
+    var chosenApp by remember { mutableStateOf<AppItem?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(searching) {
-        if (!searching) {
+    val barSearching = if (extracting) appTyping else searching
+    LaunchedEffect(barSearching) {
+        if (!barSearching) {
             keyboard?.hide()
             focusManager.clearFocus()
         }
@@ -144,9 +155,23 @@ private fun App(resumes: Int) {
     val pages = rememberSaveableStateHolder()
     var covered by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var extracting by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    // نجهز قائمة التطبيقات من البداية حتى تطلع فوراً بواجهة الاستخراج
+    LaunchedEffect(Unit) { AppList.refresh(context) }
+
+    fun openApps() {
+        searching = false
+        Selection.clear()
+        appTyping = false
+        appQuery = ""
+        extracting = true
+    }
+    fun closeApps() {
+        appTyping = false
+        extracting = false
+    }
+
     // الـ APK اللي نريد نطلع منه وبيه تعديلات ما انحفظت
     var leaving by remember { mutableStateOf<File?>(null) }
 
@@ -164,6 +189,7 @@ private fun App(resumes: Int) {
         val opened = withContext(Dispatchers.IO) { runCatching { Incoming.resolve(context, uri) }.getOrNull() }
         Incoming.uri = null
         if (opened == null) return@LaunchedEffect GlassToast.show("تعذّر فتح الملف")
+        closeApps()
         searching = false
         selected = 1
         viewing = null
@@ -259,13 +285,24 @@ private fun App(resumes: Int) {
                 }
             }
             }
+            ApkPage(
+                visible = extracting,
+                query = appQuery,
+                onChoose = { appTyping = false; chosenApp = it },
+                onBack = {
+                    if (appTyping) {
+                        appTyping = false
+                        appQuery = ""
+                    } else closeApps()
+                },
+            )
         }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
           Box(Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
             // الشريط يصعد فوق الكيبورد، ويبقى وياه لحد ما ينزل كله
             val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
             var lifted by remember { mutableStateOf(false) }
-            if (searching) lifted = true else if (imeBottom == 0) lifted = false
+            if (barSearching) lifted = true else if (imeBottom == 0) lifted = false
             LiquidSearchBar(
                 split = true,
                 items = tabs,
@@ -275,24 +312,29 @@ private fun App(resumes: Int) {
                     .navigationBarsPadding().then(if (lifted) Modifier.imePadding() else Modifier).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 11.dp),
                 modifier = Modifier.fillMaxSize(),
                 onMerged = {},
-                plus = inBrowser,
+                plus = inBrowser || extracting,
+                appSearch = extracting,
                 onCreate = { isDir -> path?.let { creating = CreateRequest(it, isDir) } },
                 onPaste = { FileClipboard.paste(context, path.takeIf { inBrowser }) },
                 selectCount = if (inBrowser) Selection.paths.size else 0,
                 onSelectAll = Selection::selectAll,
                 onDeselectAll = Selection::clear,
-                searching = searching,
-                query = query,
-                onQuery = { query = it },
+                searching = barSearching,
+                query = if (extracting) appQuery else query,
+                onQuery = { text -> if (extracting) appQuery = text else query = text; Unit },
                 onSubmit = { submit++ },
-                onSearch = {
+                onSearch = onSearch@{
+                    if (extracting) {
+                        appTyping = true
+                        return@onSearch
+                    }
                     // بالتصفح يبحث بالمجلد الحالي، وبغيره بكل الهاتف
                     searchFolder = path.takeIf { selected == 1 } ?: storageRoot.path
                     query = ""
                     Selection.clear()
                     searching = true
                 },
-                onCloseSearch = { searching = false },
+                onCloseSearch = { if (extracting) appTyping = false else searching = false; Unit },
             ) {
                 GlasmioNavigationBar(
                     items = tabs,
@@ -305,69 +347,63 @@ private fun App(resumes: Int) {
             }
             val corner = Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp).size(48.dp)
             // زر النقاط الثلاث: يسار الشاشة، يصير ثنائي داخل "هاتفي"
-            var openRequest by remember { mutableIntStateOf(0) }
-            var menuActive by remember { mutableStateOf(false) }
+            var menuOpen by remember { mutableStateOf(false) }
             // قائمة الفرز: نفس قائمة وحركة زر +
             var sortOpen by remember { mutableStateOf(false) }
-            var sortBounds by remember { mutableStateOf<Rect?>(null) }
-            val sortAnchor = rememberGlasmioMenuAnchorState()
-            DualButton(
-                expanded = inBrowser,
-                onSecond = { sortOpen = true },
-                surfaceModifier = Modifier.onGloballyPositioned { sortBounds = it.boundsInWindow() }
-                    .glasmioMenuAnchor(sortAnchor),
-                hidden = menuActive,
-                onClick = { openRequest++ },
-                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            var buttonBounds by remember { mutableStateOf<Rect?>(null) }
+            val buttonAnchor = rememberGlasmioMenuAnchorState()
+            // بواجهة الاستخراج يختفي، بس بعد ما تنسد قائمته وترجع له
+            AnimatedVisibility(
+                visible = !extracting || menuOpen,
+                modifier = Modifier.align(Alignment.TopEnd),
+                enter = fadeIn() + scaleIn(initialScale = .8f),
+                exit = fadeOut() + scaleOut(targetScale = .8f),
+            ) {
+                DualButton(
+                    expanded = inBrowser,
+                    hidden = false,
+                    onClick = { menuOpen = true },
+                    onSecond = { sortOpen = true },
+                    surfaceModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInWindow() }
+                        .glasmioMenuAnchor(buttonAnchor),
+                    modifier = Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+                )
+            }
+            BackButton(
+                visible = inBrowser || extracting,
+                onClick = { if (extracting) closeApps() else up() },
+                modifier = Modifier.align(Alignment.TopStart).then(corner),
             )
-            BackButton(visible = inBrowser, onClick = ::up, modifier = Modifier.align(Alignment.TopStart).then(corner))
 
-            // آخر شي حتى تطلع القائمة فوق الكل
-            val density = LocalDensity.current
-            val statusTop = WindowInsets.statusBars.getTop(density)
-            val anchor = with(density) {
-                val width = if (inBrowser) DUAL_WIDTH else DUAL_HEIGHT
-                DualAnchor(18.dp.toPx(), statusTop + 8.dp.toPx(), width.toPx(), DUAL_HEIGHT.toPx())
-            }
-            var shortcutsPending by remember { mutableStateOf(false) }
-            var shortcutsOpen by remember { mutableStateOf(false) }
-            MenuMorph(anchor, openRequest, menuHeight = 285.dp, items = { close ->
-                MainMenuItems(close, onShortcuts = { shortcutsPending = true }, onExtract = { extracting = true })
-            }) { menuActive = it }
-            // ننتظر القائمة تنسد ويرجع الزر، وبعدين تنفتح قائمة الاختصارات بحركة زر +
-            LaunchedEffect(shortcutsPending, menuActive) {
-                if (shortcutsPending && !menuActive) {
-                    shortcutsPending = false
-                    shortcutsOpen = true
-                }
-            }
-            if (shortcutsOpen) {
+            // آخر شي حتى تطلع القوائم فوق الكل
+            if (menuOpen) {
+                val shortcuts = ViewPrefs.shortcuts.map { target ->
+                    GlasmioCascadingMenuItem(
+                        if (target == storageRoot.path) "هاتفي" else File(target).name, "folder",
+                        onClick = {
+                            if (File(target).isDirectory) {
+                                searching = false
+                                selected = 1
+                                path = target
+                            } else {
+                                ViewPrefs.toggleShortcut(context, target)
+                                GlassToast.show("المجلد لم يعد موجوداً")
+                            }
+                        },
+                        checked = null,
+                    )
+                } + GlasmioCascadingMenuItem("إضافة اختصار", "plus", onClick = { picking = true }, checked = null)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    // نفس قائمة وتأثيرات "فرز حسب"، و"اختصار المسار" تنفتح قائمته فوقها
                     GlasmioCascadingMenu(
-                        anchorBounds = sortBounds,
-                        items = ViewPrefs.shortcuts.map { target ->
-                            GlasmioCascadingMenuItem(
-                                if (target == storageRoot.path) "هاتفي" else File(target).name, "folder",
-                                onClick = {
-                                    if (File(target).isDirectory) {
-                                        searching = false
-                                        selected = 1
-                                        path = target
-                                    } else {
-                                        ViewPrefs.toggleShortcut(context, target)
-                                        GlassToast.show("المجلد لم يعد موجوداً")
-                                    }
-                                },
-                                checked = null,
-                            )
-                        } + GlasmioCascadingMenuItem("إضافة اختصار", "plus", onClick = { picking = true }, checked = null),
-                        title = "اختصار المسار",
+                        anchorBounds = buttonBounds,
+                        items = mainMenuItems(context, shortcuts, onExtract = ::openApps),
+                        title = "المزيد",
                         expandedDescription = "مفتوحة",
                         collapsedDescription = "مغلقة",
-                        onDismiss = { shortcutsOpen = false },
+                        onDismiss = { menuOpen = false },
                         backdrop = backdrop,
-                        menuAnchorState = sortAnchor,
+                        menuAnchorState = buttonAnchor,
                         useAccentIcons = false,
                         expandFromAnchor = Alignment.Start,
                         itemHeight = 40.dp,
@@ -379,7 +415,7 @@ private fun App(resumes: Int) {
             if (sortOpen) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     GlasmioCascadingMenu(
-                        anchorBounds = sortBounds,
+                        anchorBounds = buttonBounds,
                         items = SortKey.entries.map { choice ->
                             val current = SortOrder.key == choice
                             GlasmioCascadingMenuItem(
@@ -402,7 +438,7 @@ private fun App(resumes: Int) {
                         },
                         onDismiss = { sortOpen = false },
                         backdrop = backdrop,
-                        menuAnchorState = sortAnchor,
+                        menuAnchorState = buttonAnchor,
                         useAccentIcons = false,
                         expandFromAnchor = Alignment.Start,
                         itemHeight = 40.dp,
@@ -441,8 +477,8 @@ private fun App(resumes: Int) {
             }
         }
         if (picking) ShortcutPicker { picking = false }
-        if (extracting) ApkExtractor(onClose = { extracting = false }) { file ->
-            extracting = false
+        ApkDialogs(chosenApp, onDismiss = { chosenApp = null }) { file ->
+            closeApps()
             searching = false
             viewing = null
             selected = 1

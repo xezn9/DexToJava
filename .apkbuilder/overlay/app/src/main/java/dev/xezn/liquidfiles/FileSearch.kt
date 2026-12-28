@@ -119,7 +119,10 @@ private const val WIPE_MS = 450
 
 /** حقل الكتابة داخل شريط البحث نفسه */
 @Composable
-fun SearchInput(query: String, onQuery: (String) -> Unit, onSubmit: () -> Unit, focus: FocusRequester, modifier: Modifier) {
+fun SearchInput(
+    query: String, onQuery: (String) -> Unit, onSubmit: () -> Unit, focus: FocusRequester, modifier: Modifier,
+    placeholder: String = "بحث",
+) {
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -127,7 +130,7 @@ fun SearchInput(query: String, onQuery: (String) -> Unit, onSubmit: () -> Unit, 
         keyboard?.show()
     }
     Box(modifier) {
-        if (query.isEmpty()) Text("بحث", color = SearchBlue, fontSize = 17.sp)
+        if (query.isEmpty()) Text(placeholder, color = SearchBlue, fontSize = 17.sp)
         BasicTextField(
             query, onQuery, Modifier.fillMaxWidth().focusRequester(focus),
             textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
