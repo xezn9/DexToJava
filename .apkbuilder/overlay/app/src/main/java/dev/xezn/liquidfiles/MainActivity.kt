@@ -36,6 +36,7 @@ import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.MenuTiming
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -362,7 +363,7 @@ private fun App(resumes: Int) {
                 DualButton(
                     expanded = inBrowser,
                     hidden = false,
-                    onClick = { menuOpen = true },
+                    onClick = { MenuTiming.start(); menuOpen = true },
                     onSecond = { sortOpen = true },
                     surfaceModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInWindow() }
                         .glasmioMenuAnchor(buttonAnchor),
