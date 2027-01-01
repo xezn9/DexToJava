@@ -400,6 +400,7 @@ private fun App(resumes: Int) {
                         anchorBounds = buttonBounds,
                         items = mainMenuItems(context, shortcuts, onExtract = ::openApps),
                         title = "المزيد",
+                        inWindow = true,
                         expandedDescription = "مفتوحة",
                         collapsedDescription = "مغلقة",
                         onDismiss = { menuOpen = false },

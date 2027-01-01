@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
@@ -746,6 +747,11 @@ fun GlasmioMenu(
     reserveCheckmarkSpace: Boolean = false,
     /** ضغطة على مكان الزر والقائمة لسه تتحرك؛ تحتاج [externalAnchorBounds] */
     onAnchorTap: (() -> Unit)? = null,
+    /**
+     * ترسم القائمة داخل نافذة التطبيق بدل Popup، حتى تفتح أسرع.
+     * لازم تنحط القائمة بمكان يملأ الشاشة ويبدي من زاويتها، وفوق كل المحتوى.
+     */
+    inWindow: Boolean = false,
     content: @Composable ColumnScope.(LayerBackdrop, close: () -> Unit) -> Unit,
 ) {
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
@@ -852,9 +858,11 @@ fun GlasmioMenu(
                         MenuTiming.mark() // 4: التقاط الزر
                         if (sourceAnchor.isAcquired) {
                             snapshotFlow { previewComposed }.first { it }
-                            val view = snapshotFlow { popupView }.first { it != null }!!
+                            val view = if (inWindow) null else snapshotFlow { popupView }.first { it != null }
                             MenuTiming.mark() // 5: بناء الزجاج
-                            showMenuAnchorPreview(hostView, view, sourceAnchor)
+                            // بنفس النافذة ما نحتاج مزامنة: الإخفاء والرسم بنفس الفريم
+                            if (view == null) Snapshot.withMutableSnapshot { sourceAnchor.hideLiveSource() }
+                            else showMenuAnchorPreview(hostView, view, sourceAnchor)
                             MenuTiming.mark() // 6: مزامنة النافذتين
                         }
                     } finally {
@@ -1119,9 +1127,12 @@ fun GlasmioMenu(
                 popupPositionProvider = popupPositionProvider,
                 onDismissRequest = dismissPopup,
                 properties = popupProperties,
+                inWindow = inWindow,
+                interceptBack = expanded,
             ) {
                 val view = LocalView.current
-                DisposableEffect(view) {
+                // بوضع inWindow هذا view هو التطبيق كله، فما نلمس شفافيته
+                if (!inWindow) DisposableEffect(view) {
                     if (usesMorph) view.alpha = 0f
                     popupView = view
                     onDispose { if (popupView === view) popupView = null }
@@ -1328,8 +1339,21 @@ private fun StableMenuPopup(
     popupPositionProvider: PopupPositionProvider,
     onDismissRequest: () -> Unit,
     properties: PopupProperties,
+    inWindow: Boolean,
+    interceptBack: Boolean,
     content: @Composable () -> Unit,
 ) {
+    if (inWindow) {
+        BackHandler(enabled = interceptBack, onBack = onDismissRequest)
+        val window = LocalWindowInfo.current.containerSize
+        val direction = LocalLayoutDirection.current
+        // الـ Popup هو اللي يستدعي حساب المكان عادةً، فهنا نستدعيه بنفسنا
+        SideEffect { popupPositionProvider.calculatePosition(IntRect.Zero, window, direction, window) }
+        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
+            content()
+        }
+        return
+    }
     Popup(
         popupPositionProvider = popupPositionProvider,
         onDismissRequest = onDismissRequest,

@@ -208,6 +208,8 @@ fun GlasmioCascadingMenu(
     runImmediately: Boolean = false,
     /** الضغط على مكان الزر أثناء الحركة يعكسها (فتح/إغلاق) من وين ما وصلت */
     reopenFromAnchor: Boolean = false,
+    /** ترسم القائمة داخل نافذة التطبيق بدل Popup، شوف [GlasmioMenu] */
+    inWindow: Boolean = false,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -388,6 +390,7 @@ fun GlasmioCascadingMenu(
         exportChildBackdrop = false,
         externalAnchorBounds = anchorBounds,
         onAnchorTap = anchorTap.takeIf { reopenFromAnchor },
+        inWindow = inWindow,
         keepAnchorVisible = true,
         fullScreen = true,
         centerHorizontally = centerHorizontally,
