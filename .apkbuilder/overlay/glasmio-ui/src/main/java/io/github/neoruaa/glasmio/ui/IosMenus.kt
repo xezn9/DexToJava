@@ -51,7 +51,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -808,7 +807,6 @@ fun GlasmioMenu(
 
     LaunchedEffect(expanded) {
         if (expanded) {
-            MenuTiming.mark() // 1: تركيب القائمة
             transitionStarted = true
             if (!popupAlive) {
                 surfaceReady = false
@@ -830,12 +828,10 @@ fun GlasmioMenu(
                 }
                 // Keep placement tied to the same edge while the source page leaves.
                 positionTopBarSide = sourceAnchor.topBarSide ?: localTopBarSide
-                MenuTiming.mark() // 2: مكان الزر
             }
             popupAlive = true
             if (morphSourceBounds[0] != null) {
                 snapshotFlow { surfaceReady }.first { it }
-                MenuTiming.mark() // 3: نافذة Popup والقياس المخفي
                 // The previous close may have restored the button while its last frame
                 // was being submitted. Reacquire it before showing the popup again.
                 if (sourceAnchor.isAcquired && !sourceAnchor.isLiveSourceHidden) {
@@ -855,15 +851,12 @@ fun GlasmioMenu(
                             through = through?.translate(windowScreenOffset) ?: morphSourceBounds[0]!!,
                         )
                         liquidMotion.setOpeningDirection(opensAbove && !forceBelowAnchor)
-                        MenuTiming.mark() // 4: التقاط الزر
                         if (sourceAnchor.isAcquired) {
                             snapshotFlow { previewComposed }.first { it }
                             val view = if (inWindow) null else snapshotFlow { popupView }.first { it != null }
-                            MenuTiming.mark() // 5: بناء الزجاج
                             // بنفس النافذة ما نحتاج مزامنة: الإخفاء والرسم بنفس الفريم
                             if (view == null) Snapshot.withMutableSnapshot { sourceAnchor.hideLiveSource() }
                             else showMenuAnchorPreview(hostView, view, sourceAnchor)
-                            MenuTiming.mark() // 6: مزامنة النافذتين
                         }
                     } finally {
                         sourceAnchor.releaseOpeningPress()
@@ -874,13 +867,6 @@ fun GlasmioMenu(
                 liquidMotion.updateTarget(requireNotNull(measuredMorphTarget), with(density) { 34.dp.toPx() })
             }
             coroutineScope {
-                launch {
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    MenuTiming.mark() // 7: أول فريم للحركة
-                    val context = hostView.context
-                    hostView.postDelayed({ MenuTiming.show(context) }, 700)
-                }
                 if (morphSourceBounds[0] != null) launch {
                     progress.snapTo(1f)
                     shadowAlpha.snapTo(1f)
