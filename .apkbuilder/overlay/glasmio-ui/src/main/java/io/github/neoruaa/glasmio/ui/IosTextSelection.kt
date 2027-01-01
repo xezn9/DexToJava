@@ -254,6 +254,7 @@ fun GlasmioTextSelectionMenu(
                     if (index == 0 && primaryActions.isNotEmpty()) item.copy(separatorBefore = false) else item
                 },
                 title = labels.more,
+                inWindow = true,
                 expandedDescription = labels.expanded,
                 collapsedDescription = labels.collapsed,
                 onDismiss = { moreExpanded = false },
@@ -347,7 +348,8 @@ fun GlasmioTextSelectionHost(
                 .pointerInput(toolbar) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (toolbar.status == TextToolbarStatus.Shown) {
+                        // قائمة "المزيد" صارت بنفس النافذة، فلمساتها تمر من هنا
+                        if (toolbar.status == TextToolbarStatus.Shown && !editingHost.menuOwnsFocus) {
                             val point = coordinates?.takeIf { it.isAttached }?.localToScreen(down.position)
                             if (point != null && toolbarBounds?.contains(point) != true) toolbar.hide()
                         }

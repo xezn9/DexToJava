@@ -131,6 +131,8 @@ fun DualButton(
     // أيقونة ثانية بدل المستند، وإلها ضغطة خاصة (زر التحديث بالاستعراض)
     second: (DrawScope.(Offset, Float, Color) -> Unit)? = null,
     onSecond: (() -> Unit)? = null,
+    // الزر الثاني يفتح قائمة: ينفذ من أول اللمسة مثل النقاط الثلاث
+    secondOnPress: Boolean = false,
     // يربط سطح الزجاج بقائمة منبثقة حتى يتحول إلها
     surfaceModifier: Modifier = Modifier,
 ) {
@@ -186,10 +188,14 @@ fun DualButton(
         Box(
             Modifier.requiredSize(width, height)
                 .pointerInput(Unit) {
-                    detectTapGestures {
-                        val other = secondClick
-                        if (other != null && open && it.x > size.width / 2) other() else click()
-                    }
+                    fun isSecond(x: Float) = secondClick != null && open && x > size.width / 2
+                    detectTapGestures(
+                        // القوائم تنفتح من أول اللمسة، فالتجهيز يصير وإصبعك بعده على الزر
+                        onPress = {
+                            if (!isSecond(it.x)) click() else if (secondOnPress) secondClick?.invoke()
+                        },
+                        onTap = { if (isSecond(it.x) && !secondOnPress) secondClick?.invoke() },
+                    )
                 },
         )
     }

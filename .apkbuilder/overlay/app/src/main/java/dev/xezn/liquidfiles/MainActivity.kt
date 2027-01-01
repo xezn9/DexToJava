@@ -364,6 +364,7 @@ private fun App(resumes: Int) {
                     hidden = false,
                     onClick = { menuOpen = true },
                     onSecond = { sortOpen = true },
+                    secondOnPress = true,
                     surfaceModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInWindow() }
                         .glasmioMenuAnchor(buttonAnchor),
                     modifier = Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),

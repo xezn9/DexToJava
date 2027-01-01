@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.ui
 
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.roundToInt
@@ -953,7 +954,8 @@ fun GlasmioMenu(
 
     val anchorFadePaint = remember { Paint() }
 
-    Box(modifier.onSizeChanged { anchorSize = it }
+    // بوضع inWindow لازم تبقى فوق العناصر اللي تنرسم وراها
+    Box((if (inWindow) modifier.zIndex(1f) else modifier).onSizeChanged { anchorSize = it }
         .then(if (ownsLocalAnchor) {
             Modifier.glasmioMenuAnchor(localMenuAnchor, onOpenMenu = if (anchorEnabled) ({
                 if (!expanded) onExpandedChange(true)

@@ -1,5 +1,9 @@
 package dev.xezn.liquidfiles
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -412,6 +416,7 @@ fun LiquidSearchBar(
                         GlasmioCascadingMenuItem("إنشاء مجلد", "folder.badge.plus", onClick = { onCreate(true) }),
                     ),
                     title = "إنشاء",
+                    inWindow = true,
                     expandedDescription = "مفتوحة",
                     collapsedDescription = "مغلقة",
                     onDismiss = { menuOpen = false },
@@ -436,6 +441,7 @@ fun LiquidSearchBar(
                         GlasmioCascadingMenuItem("إلغاء تحديد الكل", "xmark.circle", onClick = onDeselectAll),
                     ),
                     title = "التحديد",
+                    inWindow = true,
                     expandedDescription = "مفتوحة",
                     collapsedDescription = "مغلقة",
                     onDismiss = { selectOpen = false },
@@ -543,6 +549,7 @@ fun LiquidSearchBar(
                                 else if (plus) { if (pasting) FileClipboard.clear() else menuOpen = true }
                             },
                             modifier = Modifier.fillMaxSize().glasmioMenuAnchor(menuAnchor)
+                                .onPressDown { if (!searching && plus && !pasting) menuOpen = true }
                                 .semantics { contentDescription = if (searching) "إغلاق البحث" else if (pasting) "إلغاء" else "إنشاء" },
                             backdrop = backdrop,
                         ) {
@@ -639,7 +646,7 @@ fun LiquidSearchBar(
                 }
             val label = Modifier.semantics {
                 contentDescription = if (appSearch) "بحث عن تطبيق" else if (choosing) "تحديد" else if (pasting) "لصق" else "بحث"
-            }
+            }.onPressDown { if (!searching && !appSearch && choosing) selectOpen = true }
             val anchor = if ((choosing && !appSearch) || selectOpen) Modifier.glasmioMenuAnchor(selectAnchor) else Modifier
             if (button || dropHidden) {
                 // زر عادي بنفس خصائص زر X
@@ -658,6 +665,18 @@ fun LiquidSearchBar(
                     Alignment.CenterStart,
                 ) { FieldContent() }
             }
+        }
+    }
+}
+
+/** ينفذ من أول ما يلمس الإصبع، بدون ما يأخذ اللمسة من الزر نفسه */
+@Composable
+private fun Modifier.onPressDown(action: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(action)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            latest()
         }
     }
 }

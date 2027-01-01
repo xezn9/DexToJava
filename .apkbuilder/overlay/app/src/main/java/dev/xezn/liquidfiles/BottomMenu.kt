@@ -59,6 +59,9 @@ class BottomMenuState {
     }
 }
 
+/** مكان فوق القائمة السفلية كلها، للقوائم اللي تنفتح من داخلها */
+val LocalSheetOverlay = staticCompositionLocalOf<MutableState<(@Composable () -> Unit)?>?> { null }
+
 /**
  * قائمة سفلية تنسحب لجوّه فقط. لفوق مقفولة على ارتفاعها الأصلي:
  * بدون تمدد ولا ارتداد.
@@ -128,6 +131,7 @@ fun BottomMenu(
             }
         }
         LaunchedEffect(Unit) { state.show() }
+        val overlay = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
         Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Box(
                 Modifier.fillMaxSize()
@@ -160,7 +164,7 @@ fun BottomMenu(
                     Modifier.padding(top = 10.dp, bottom = 12.dp).size(70.dp, 6.dp)
                         .clip(RoundedCornerShape(3.dp)).background(Color.White),
                 )
-                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                CompositionLocalProvider(LocalOverscrollFactory provides null, LocalSheetOverlay provides overlay) {
                     Column(
                         Modifier.fillMaxWidth().nestedScroll(connection)
                             .verticalScroll(rememberScrollState())
@@ -169,6 +173,7 @@ fun BottomMenu(
                     )
                 }
             }
+            Box(Modifier.matchParentSize()) { overlay.value?.invoke() }
         }
     }
 }

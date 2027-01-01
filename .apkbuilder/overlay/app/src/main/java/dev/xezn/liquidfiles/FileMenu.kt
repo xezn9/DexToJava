@@ -180,7 +180,9 @@ private fun CompressRow(enabled: Boolean, onCompress: (String) -> Unit) {
                 }
             }
         }
-        if (open) {
+        // القائمة تنرسم بجذر القائمة السفلية حتى تكون فوق كلشي وبدون Popup
+        val overlay = LocalSheetOverlay.current
+        val menu: @Composable () -> Unit = {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 GlasmioCascadingMenu(
                     anchorBounds = bounds,
@@ -192,6 +194,7 @@ private fun CompressRow(enabled: Boolean, onCompress: (String) -> Unit) {
                         )
                     },
                     title = "صيغة الضغط",
+                    inWindow = overlay != null,
                     expandedDescription = "مفتوحة",
                     collapsedDescription = "مغلقة",
                     onDismiss = { open = false },
@@ -203,6 +206,13 @@ private fun CompressRow(enabled: Boolean, onCompress: (String) -> Unit) {
                     runImmediately = true,
                     reopenFromAnchor = true,
                 )
+            }
+        }
+        if (open) {
+            if (overlay == null) menu()
+            else DisposableEffect(overlay) {
+                overlay.value = menu
+                onDispose { overlay.value = null }
             }
         }
         GlasmioAlertDialog(
