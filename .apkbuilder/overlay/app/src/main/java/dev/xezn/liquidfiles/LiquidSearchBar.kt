@@ -549,7 +549,6 @@ fun LiquidSearchBar(
                                 else if (plus) { if (pasting) FileClipboard.clear() else menuOpen = true }
                             },
                             modifier = Modifier.fillMaxSize().glasmioMenuAnchor(menuAnchor)
-                                .onPressDown { if (!searching && plus && !pasting) menuOpen = true }
                                 .semantics { contentDescription = if (searching) "إغلاق البحث" else if (pasting) "إلغاء" else "إنشاء" },
                             backdrop = backdrop,
                         ) {

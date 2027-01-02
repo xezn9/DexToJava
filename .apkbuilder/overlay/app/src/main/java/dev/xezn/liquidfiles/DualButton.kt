@@ -4,7 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
@@ -131,8 +133,6 @@ fun DualButton(
     // أيقونة ثانية بدل المستند، وإلها ضغطة خاصة (زر التحديث بالاستعراض)
     second: (DrawScope.(Offset, Float, Color) -> Unit)? = null,
     onSecond: (() -> Unit)? = null,
-    // الزر الثاني يفتح قائمة: ينفذ من أول اللمسة مثل النقاط الثلاث
-    secondOnPress: Boolean = false,
     // يربط سطح الزجاج بقائمة منبثقة حتى يتحول إلها
     surfaceModifier: Modifier = Modifier,
 ) {
@@ -156,6 +156,8 @@ fun DualButton(
     val click by rememberUpdatedState(onClick)
     val secondClick by rememberUpdatedState(onSecond)
     val open by rememberUpdatedState(expanded)
+    // على أي نص نزل الإصبع (الزر قطعة زجاج وحدة)
+    var pressedSecond by remember { mutableStateOf(false) }
     val extra: Dp = DUAL_WIDTH - DUAL_HEIGHT
     val height = DUAL_HEIGHT * v[TALL]
     val width = (DUAL_HEIGHT + extra * v[WIDE] - extra * v[LEFT]).coerceAtLeast(height)
@@ -167,8 +169,21 @@ fun DualButton(
             .alpha(if (hidden) 0f else 1f),
     ) {
         GlassSurface(
-            modifier = Modifier.requiredSize(width, height).then(surfaceModifier).semantics { contentDescription = "المزيد" },
+            modifier = Modifier.requiredSize(width, height).then(surfaceModifier)
+                // بس نقرا مكان اللمسة، بدون ما نأخذها من الزر
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pressedSecond = down.position.x > size.width / 2
+                    }
+                }
+                .semantics { contentDescription = "المزيد" },
             shape = CircleShape,
+            // نفس خصائص زر الرجوع: يرتفع ويضوي وينسحب ويا الإصبع، وينفذ من ترفع إصبعك
+            onClick = {
+                if (pressedSecond && secondClick != null && open) secondClick?.invoke() else click()
+                pressedSecond = false
+            },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val p = v[WIDE].coerceIn(0f, 1f)
@@ -184,19 +199,5 @@ fun DualButton(
                 }
             }
         }
-        // طبقة اللمس (بدون وميض ضغط)
-        Box(
-            Modifier.requiredSize(width, height)
-                .pointerInput(Unit) {
-                    fun isSecond(x: Float) = secondClick != null && open && x > size.width / 2
-                    detectTapGestures(
-                        // القوائم تنفتح من أول اللمسة، فالتجهيز يصير وإصبعك بعده على الزر
-                        onPress = {
-                            if (!isSecond(it.x)) click() else if (secondOnPress) secondClick?.invoke()
-                        },
-                        onTap = { if (isSecond(it.x) && !secondOnPress) secondClick?.invoke() },
-                    )
-                },
-        )
     }
 }
