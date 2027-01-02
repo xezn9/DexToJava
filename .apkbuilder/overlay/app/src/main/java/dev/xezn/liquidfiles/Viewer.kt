@@ -20,6 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,18 +125,15 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
     val context = LocalContext.current
     var code by remember { mutableStateOf(false) }
     var run by remember { mutableIntStateOf(0) }
-    var request by remember { mutableIntStateOf(0) }
-    var menu by remember { mutableStateOf(false) }
-    val backdrop = rememberLayerBackdrop()
-    val density = LocalDensity.current
-    val top = WindowInsets.statusBars.getTop(density)
-    var running by remember { mutableStateOf(false) }
-    // الزر يتحول بعد ما تخلص حركة القائمة، حتى تندمج بنفس شكله وبعدين يتمدد أو ينكمش
+    // قائمة النقاط الثلاث: نفس قائمة وحركة الشاشة الرئيسية
+    var menuOpen by remember { mutableStateOf(false) }
+    var buttonBounds by remember { mutableStateOf<Rect?>(null) }
+    val buttonAnchor = rememberGlasmioMenuAnchorState()
+    // الزجاج ياخذ لون أسود ثابت، لأن التقاط صفحة الويب يسبب لاق
+    val backdrop = rememberCanvasBackdrop(Color.Black)
+    // الزر يتحول بعد ما تنسد القائمة، حتى ترجع له بنفس شكله وبعدين يتمدد أو ينكمش
     var single by remember { mutableStateOf(code) }
-    LaunchedEffect(running, code) { if (!running) single = code }
-    val anchor = with(density) {
-        DualAnchor(18.dp.toPx(), top + 8.dp.toPx(), (if (single) DUAL_HEIGHT else DUAL_WIDTH).toPx(), DUAL_HEIGHT.toPx())
-    }
+    LaunchedEffect(menuOpen, code) { if (!menuOpen) single = code }
     Box(Modifier.fillMaxSize()) {
         BackHandler(!code && state.dirty) { code = true; state.asking = true }
         if (code) TextEditor(file, readOnly, state, onClose)
@@ -138,53 +143,53 @@ private fun HtmlViewer(file: File, readOnly: Boolean, state: CodeState, onClose:
             key(run) { HtmlView(file, if (state.dirty) state.text() else null) }
         }
         GlasmioBackdropProvider(backdrop) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
             Box(Modifier.fillMaxSize(), androidx.compose.ui.AbsoluteAlignment.TopLeft) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     DualButton(
-                        expanded = !single, hidden = menu, onClick = { request++ },
-                        modifier = Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) },
+                        expanded = !single, hidden = false, onClick = { menuOpen = true },
+                        modifier = Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
                         second = { c, k, color -> reload(c, k, color) },
                         onSecond = { run++ },
+                        surfaceModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInWindow() }
+                            .glasmioMenuAnchor(buttonAnchor),
                     )
                 }
             }
-            MenuMorph(anchor, request, menuHeight = 233.dp, onRunning = { running = it }, pillIcons = { l, cy, w, k, a ->
-                val color = Color.White.copy(alpha = a.coerceIn(0f, 1f))
-                val x = l + w * if (single) 0.5f else 0.232f
-                for (i in -1..1) drawCircle(color, 2.dp.toPx() * k, Offset(x, cy + i * 6.dp.toPx() * k))
-                if (!single) reload(Offset(l + w * 0.778f, cy), k, color)
-            }, items = { close ->
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Column(Modifier.padding(8.dp)) {
-                    listOf(false to "استعراض", true to "كود").forEach { (value, label) ->
-                        Row(
-                            Modifier.fillMaxWidth().height(52.dp).clickable { code = value; close() }.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SfIcon(if (value) "chevron.left.forwardslash.chevron.right" else "eye", null, size = 22.dp, tint = Color.White)
-                            Spacer(Modifier.width(14.dp))
-                            Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
-                            if (code == value) SfIcon("checkmark", null, size = 18.dp, tint = Color(0xFF34C759))
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().height(9.dp).padding(horizontal = 16.dp), Alignment.Center) {
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                    }
-                    listOf(
-                        Triple("square.and.arrow.up", "مشاركة") { Share.file(context, latest(context, file, state)) },
-                        Triple("safari", "فتح في المتصفح") { openInChrome(context, latest(context, file, state)) },
-                    ).forEach { (icon, label, action) ->
-                        Row(
-                            Modifier.fillMaxWidth().height(52.dp).clickable { close(); action() }.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SfIcon(icon, null, size = 22.dp, tint = Color.White)
-                            Spacer(Modifier.width(14.dp))
-                            Text(label, color = Color.White, fontSize = 17.sp)
-                        }
-                    }
+            // آخر شي حتى تطلع القائمة فوق الكل
+            if (menuOpen) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlasmioCascadingMenu(
+                        anchorBounds = buttonBounds,
+                        items = listOf(
+                            GlasmioCascadingMenuItem("استعراض", "eye", onClick = { code = false }, checked = !code),
+                            GlasmioCascadingMenuItem(
+                                "كود", "chevron.left.forwardslash.chevron.right",
+                                onClick = { code = true }, checked = code,
+                            ),
+                            GlasmioCascadingMenuItem(
+                                "مشاركة", "square.and.arrow.up", separatorBefore = true,
+                                onClick = { Share.file(context, latest(context, file, state)) }, checked = null,
+                            ),
+                            GlasmioCascadingMenuItem(
+                                "فتح في المتصفح", "safari",
+                                onClick = { openInChrome(context, latest(context, file, state)) }, checked = null,
+                            ),
+                        ),
+                        title = "المزيد",
+                        inWindow = true,
+                        expandedDescription = "مفتوحة",
+                        collapsedDescription = "مغلقة",
+                        onDismiss = { menuOpen = false },
+                        backdrop = backdrop,
+                        menuAnchorState = buttonAnchor,
+                        useAccentIcons = false,
+                        expandFromAnchor = Alignment.Start,
+                        itemHeight = 40.dp,
+                        runImmediately = true,
+                        reopenFromAnchor = true,
+                    )
                 }
-            } }) { menu = it }
+            }
         }
     }
 }
